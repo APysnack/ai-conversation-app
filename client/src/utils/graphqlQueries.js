@@ -138,6 +138,7 @@ export const GET_MY_GAME_PARTICIPATIONS = gql`
         id
         condition
         status
+        preparationAvailable
         userOne {
           id
           email
@@ -203,17 +204,14 @@ export const GET_ALL_GAME_SESSIONS = gql`
       id
       condition
       status
-
       userOne {
         id
         email
       }
-
       userTwo {
         id
         email
       }
-
       gameParticipations {
         id
         user {

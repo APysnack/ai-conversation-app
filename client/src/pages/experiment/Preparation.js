@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useDispatch } from 'react-redux';
+import { Link } from 'react-router-dom';
+
 import { useTheme } from '../../context/ThemeContext';
 import client from '../../utils/apolloClient';
 
 import { testGemini, generateImages } from '../../store/thunks/userThunks';
 
-import {
-  GET_MY_GAME_PARTICIPATIONS,
-  UPDATE_GAME_PARTICIPATION_MUTATION,
-} from '../../utils/graphqlQueries';
+import { GET_MY_GAME_PARTICIPATIONS } from '../../utils/graphqlQueries';
+
+import { isUsableImage, hasUsableImages } from '../../utils/imageUtils';
 
 import { SurveyContainer, SurveyCard, Instructions, Question } from './PreGameSurvey.styles';
 
@@ -16,157 +17,150 @@ function Preparation() {
   const dispatch = useDispatch();
   const { theme } = useTheme();
 
-  const [participations, setParticipations] = useState([]);
-  const [selectedParticipationId, setSelectedParticipationId] = useState('');
-
+  const [participation, setParticipation] = useState(null);
   const [answers, setAnswers] = useState({});
-  const [isLoading, setIsLoading] = useState(true);
-  const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
-  const [isGeneratingImages, setIsGeneratingImages] = useState(false);
-
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const selectedParticipation = participations.find(
-    (participation) => participation.id === selectedParticipationId
-  );
+  const attempted = useRef(false);
+  const inFlight = useRef(false);
 
-  const preparationData = selectedParticipation?.preparationData || {};
-
-  const questions = Array.isArray(preparationData.questions) ? preparationData.questions : [];
-
-  const generatedImages = Array.isArray(selectedParticipation?.generatedImages)
-    ? selectedParticipation.generatedImages
+  const questions = Array.isArray(participation?.preparationData?.questions)
+    ? participation.preparationData.questions
     : [];
 
-  const hasQuestions = questions.length === 3;
+  const images = Array.isArray(participation?.generatedImages) ? participation.generatedImages : [];
 
-  const hasImages = generatedImages.length === 3 && generatedImages.every(Boolean);
+  const complete = hasUsableImages(images);
 
-  const getPartner = (participation) => {
-    const session = participation.gameSession;
+  const hasQuestions =
+    questions.length === 3 &&
+    questions.every((question) => {
+      const text = typeof question === 'string' ? question : question?.question;
 
-    return participation.user.id === session.userOne.id ? session.userTwo : session.userOne;
-  };
-
-  const loadParticipations = async () => {
-    try {
-      setIsLoading(true);
-      setError('');
-
-      const { data } = await client.query({
-        query: GET_MY_GAME_PARTICIPATIONS,
-        fetchPolicy: 'network-only',
-      });
-
-      const loadedParticipations = data.myGameParticipations || [];
-
-      setParticipations(loadedParticipations);
-
-      const firstAiParticipation = loadedParticipations.find(
-        (participation) => participation.gameSession.condition === 'ai_mediated'
-      );
-
-      if (firstAiParticipation) {
-        setSelectedParticipationId(firstAiParticipation.id);
-
-        const savedInteractions = firstAiParticipation.preparationData?.interactions || [];
-
-        const savedAnswers = {};
-
-        savedInteractions.forEach((interaction, index) => {
-          savedAnswers[index] = interaction.response || '';
-        });
-
-        setAnswers(savedAnswers);
-      }
-    } catch (error) {
-      console.error('Failed to load preparation sessions:', error);
-      setError('Unable to load your preparation sessions.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadParticipations();
-  }, []);
-
-  const handleSelectSession = (participation) => {
-    setSelectedParticipationId(participation.id);
-    setError('');
-
-    const savedInteractions = participation.preparationData?.interactions || [];
-
-    const savedAnswers = {};
-
-    savedInteractions.forEach((interaction, index) => {
-      savedAnswers[index] = interaction.response || '';
+      return typeof text === 'string' && text.trim().length > 0;
     });
 
-    setAnswers(savedAnswers);
-  };
+  const partner = participation
+    ? [participation.gameSession.userOne, participation.gameSession.userTwo].find(
+        (user) => String(user.id) !== String(participation.user.id)
+      )
+    : null;
 
-  const handleGenerateQuestions = async () => {
-    if (!selectedParticipation || isGeneratingQuestions) {
+  const locked =
+    !!participation?.conversationCompletedAt || participation?.gameSession.status === 'completed';
+
+  const answered = questions.filter((_, index) => answers[index]?.trim()).length;
+
+  const readyImages = images.filter(isUsableImage).length;
+
+  // Load the participant's existing preparation data.
+  useEffect(() => {
+    let active = true;
+
+    client
+      .query({
+        query: GET_MY_GAME_PARTICIPATIONS,
+        fetchPolicy: 'network-only',
+      })
+      .then(({ data }) => {
+        if (!active) return;
+
+        const existingParticipation = data.myGameParticipations.find(
+          (item) => item.gameSession.condition === 'ai_mediated'
+        );
+
+        setParticipation(existingParticipation || null);
+
+        const savedInteractions = existingParticipation?.preparationData?.interactions || [];
+
+        const savedAnswers = Object.fromEntries(
+          savedInteractions.map((interaction, index) => [index, interaction.response || ''])
+        );
+
+        setAnswers(savedAnswers);
+      })
+      .catch(() => {
+        if (active) {
+          setError('Unable to load preparation. Please refresh and try again.');
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Generate personalized questions if none exist.
+  async function loadQuestions() {
+    if (!participation || hasQuestions || inFlight.current || locked) {
       return;
     }
 
-    try {
-      setIsGeneratingQuestions(true);
-      setError('');
+    inFlight.current = true;
 
-      const generatedQuestions = await dispatch(
+    setBusy(true);
+    setError('');
+
+    try {
+      const result = await dispatch(
         testGemini({
-          participationId: selectedParticipation.id,
+          participationId: participation.id,
         })
       ).unwrap();
 
-      setParticipations((previous) =>
-        previous.map((participation) =>
-          participation.id === selectedParticipation.id
-            ? {
-                ...participation,
-                preparationData: {
-                  ...(participation.preparationData || {}),
-                  questions: generatedQuestions,
-                },
-              }
-            : participation
-        )
-      );
-
-      setAnswers({});
+      setParticipation((previous) => ({
+        ...previous,
+        preparationData: {
+          ...previous.preparationData,
+          questions: result,
+        },
+      }));
     } catch (error) {
-      console.error('Failed to generate questions:', error);
-      setError(typeof error === 'string' ? error : 'Unable to generate discussion questions.');
-    } finally {
-      setIsGeneratingQuestions(false);
-    }
-  };
+      console.error('Question generation failed:', error);
 
-  const handleAnswerChange = (index, value) => {
+      setError('Unable to prepare your questions. Please try again.');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  // Automatically generate questions when the page loads.
+  useEffect(() => {
+    if (!loading && participation && !hasQuestions && !attempted.current && !locked) {
+      attempted.current = true;
+      loadQuestions();
+    }
+  }, [loading, participation, hasQuestions, locked]);
+
+  function handleAnswerChange(index, value) {
+    if (busy || locked || isUsableImage(images[index])) {
+      return;
+    }
+
     setAnswers((previous) => ({
       ...previous,
       [index]: value,
     }));
-  };
+  }
 
-  const handleGenerateImages = async () => {
-    if (!selectedParticipation || isGeneratingImages || hasImages) {
+  // Generate missing images and preserve successful ones.
+  async function createImages() {
+    if (inFlight.current || !hasQuestions || answered !== 3 || complete || locked || !partner) {
       return;
     }
 
-    if (!hasQuestions) {
-      setError('Generate your discussion questions first.');
-      return;
-    }
+    inFlight.current = true;
 
-    const unansweredQuestions = questions.some((_, index) => !answers[index]?.trim());
-
-    if (unansweredQuestions) {
-      setError('Please answer all three questions before generating images.');
-      return;
-    }
+    setBusy(true);
+    setError('');
 
     const interactions = questions.map((question, index) => ({
       question: typeof question === 'string' ? question : question.question,
@@ -174,322 +168,452 @@ function Preparation() {
     }));
 
     try {
-      setIsGeneratingImages(true);
-      setError('');
-
-      // Save the participant's answers before generating images.
-      const updatedPreparationData = {
-        ...preparationData,
-        interactions,
-      };
-
-      const { data } = await client.mutate({
-        mutation: UPDATE_GAME_PARTICIPATION_MUTATION,
-        variables: {
-          participationId: selectedParticipation.id,
-          preparationData: updatedPreparationData,
-        },
-      });
-
-      const saveResult = data.updateGameParticipation;
-
-      if (!saveResult.success) {
-        throw new Error(saveResult.message);
-      }
-
-      // Generate and persist this participant's three images.
-      const partner = getPartner(selectedParticipation);
-
-      const images = await dispatch(
+      const result = await dispatch(
         generateImages({
-          gameId: selectedParticipation.gameSession.id,
-          partnerUserId: partner.id,
+          gameId: String(participation.gameSession.id),
+          partnerUserId: String(partner.id),
           interactions,
         })
       ).unwrap();
 
-      setParticipations((previous) =>
-        previous.map((participation) =>
-          participation.id === selectedParticipation.id
-            ? {
-                ...participation,
-                preparationData: updatedPreparationData,
-                generatedImages: images,
-              }
-            : participation
-        )
-      );
-    } catch (error) {
-      console.error('Failed to generate images:', error);
+      setParticipation((previous) => ({
+        ...previous,
+        generatedImages: result,
+        preparationData: {
+          ...previous.preparationData,
+          interactions,
+        },
+      }));
 
-      setError(typeof error === 'string' ? error : error.message || 'Unable to generate images.');
+      if (!hasUsableImages(result)) {
+        setError(
+          'Some images could not be created. You can revise the affected answers or try again.'
+        );
+      }
+    } catch (error) {
+      console.error('Image generation failed:', error);
+
+      setError(
+        'Unable to create images. Please refresh before retrying if the request was interrupted.'
+      );
     } finally {
-      setIsGeneratingImages(false);
+      inFlight.current = false;
+      setBusy(false);
     }
+  }
+
+  const buttonStyle = {
+    width: '100%',
+    padding: '14px 24px',
+    marginTop: '20px',
+    border: 'none',
+    borderRadius: '8px',
+    background: theme.colors.primaryButton,
+    color: 'white',
+    fontWeight: 600,
+    fontSize: '16px',
+    cursor: 'pointer',
   };
 
-  const aiParticipations = participations.filter(
-    (participation) => participation.gameSession.condition === 'ai_mediated'
-  );
+  const textareaStyle = {
+    display: 'block',
+    width: '100%',
+    boxSizing: 'border-box',
+    marginTop: '12px',
+    padding: '14px',
+    borderRadius: '8px',
+    border: `1px solid ${theme.colors.cardBorder}`,
+    background: theme.colors.background,
+    color: theme.colors.text,
+    fontSize: '15px',
+    resize: 'vertical',
+    lineHeight: 1.5,
+  };
+
+  const successColor = '#57d98c';
+  const successBorder = '#398557';
+  const successBackground = 'rgba(46, 160, 67, 0.08)';
+  const errorColor = '#f28b82';
 
   return (
     <SurveyContainer $background={theme.colors.background}>
       <SurveyCard $background={theme.colors.card}>
+        <Link
+          to="/members"
+          style={{
+            display: 'inline-block',
+            color: theme.colors.text,
+            fontSize: '14px',
+            textDecoration: 'none',
+            opacity: 0.8,
+            marginBottom: '12px',
+          }}
+        >
+          ← Back to dashboard
+        </Link>
+
         <h2 style={{ color: theme.colors.text }}>Conversation Preparation</h2>
 
         <Instructions $color={theme.colors.text}>
-          Prepare for your AI-mediated conversation by generating personalized questions, answering
-          them, and creating your discussion images.
+          Answer three personalized questions. We'll turn your answers into images for your upcoming
+          conversation.
         </Instructions>
 
-        {isLoading && (
+        {/* LOADING PARTICIPATION */}
+
+        {loading ? (
+          <div
+            role="status"
+            style={{
+              padding: '32px 16px',
+              textAlign: 'center',
+              color: theme.colors.text,
+            }}
+          >
+            Loading your preparation...
+          </div>
+        ) : !participation ? (
           <Instructions $color={theme.colors.text}>
-            Loading your preparation sessions...
+            {error
+              ? 'Your preparation could not be loaded.'
+              : "You don't have an image conversation assigned yet."}
           </Instructions>
-        )}
+        ) : !hasQuestions ? (
+          <div
+            style={{
+              padding: '32px 16px',
+              textAlign: 'center',
+              color: theme.colors.text,
+            }}
+          >
+            {busy || !attempted.current ? (
+              <>
+                <h3 role="status">Preparing your personalized questions...</h3>
 
-        {!isLoading && aiParticipations.length === 0 && (
-          <Instructions $color={theme.colors.text}>
-            You don't have any AI-mediated conversations assigned to you.
-          </Instructions>
-        )}
+                <p style={{ fontSize: '14px', opacity: 0.8 }}>This may take a moment.</p>
 
-        {/* SESSION LIST */}
+                <progress
+                  aria-label="Generating questions"
+                  style={{
+                    width: '100%',
+                    accentColor: theme.colors.primaryButton,
+                  }}
+                />
+              </>
+            ) : !locked ? (
+              <button type="button" style={buttonStyle} onClick={loadQuestions}>
+                Retry Question Generation
+              </button>
+            ) : (
+              <p>This conversation has already been completed.</p>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* PROGRESS */}
 
-        {!isLoading && aiParticipations.length > 0 && (
-          <div style={{ marginTop: '24px' }}>
-            {aiParticipations.map((participation) => {
-              const partner = getPartner(participation);
-              const isSelected = selectedParticipationId === participation.id;
+            <div
+              style={{
+                marginTop: '24px',
+                padding: '16px',
+                borderRadius: '10px',
+                background: theme.colors.background,
+                border: `1px solid ${theme.colors.cardBorder}`,
+                color: theme.colors.text,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: '14px',
+                  marginBottom: '8px',
+                }}
+              >
+                <span>Questions answered</span>
 
-              const images = Array.isArray(participation.generatedImages)
-                ? participation.generatedImages
-                : [];
+                <strong>{answered} of 3</strong>
+              </div>
 
-              const prepared = images.length === 3 && images.every(Boolean);
+              <progress
+                value={answered}
+                max={3}
+                aria-label="Questions answered"
+                style={{
+                  width: '100%',
+                  accentColor: answered === 3 ? successColor : theme.colors.primaryButton,
+                }}
+              />
+
+              {images.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '14px',
+                    marginTop: '12px',
+                    color: complete ? successColor : theme.colors.text,
+                  }}
+                >
+                  <span>Images ready</span>
+
+                  <strong>{readyImages} of 3</strong>
+                </div>
+              )}
+            </div>
+
+            {/* PERSONALIZED QUESTIONS */}
+
+            {questions.map((question, index) => {
+              const questionText = typeof question === 'string' ? question : question.question;
+
+              const ready = isUsableImage(images[index]);
+
+              const failed = images.length > 0 && !ready;
 
               return (
-                <button
-                  key={participation.id}
-                  type="button"
-                  onClick={() => handleSelectSession(participation)}
+                <section
+                  key={index}
                   style={{
-                    display: 'block',
-                    width: '100%',
-                    marginBottom: '12px',
-                    padding: '18px',
-                    textAlign: 'left',
+                    marginTop: '24px',
+                    padding: '16px',
                     borderRadius: '10px',
-                    border: `2px solid ${
-                      isSelected ? theme.colors.primaryButton : theme.colors.cardBorder
+                    border: `1px solid ${
+                      ready ? successBorder : failed ? errorColor : theme.colors.cardBorder
                     }`,
-                    background: theme.colors.background,
+                    background: ready ? successBackground : theme.colors.background,
                     color: theme.colors.text,
-                    cursor: 'pointer',
                   }}
                 >
                   <div
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      gap: '12px',
-                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      marginBottom: '12px',
+                      fontSize: '13px',
                     }}
                   >
-                    <strong>Image Conversation</strong>
+                    <strong>Question {index + 1}</strong>
 
-                    <strong
+                    {ready ? (
+                      <span style={{ color: successColor }}>✓ Image ready</span>
+                    ) : answers[index]?.trim() ? (
+                      <span style={{ opacity: 0.8 }}>Answered</span>
+                    ) : (
+                      <span style={{ opacity: 0.6 }}>Not answered</span>
+                    )}
+                  </div>
+
+                  <Question $background={theme.colors.primaryButton} $color="white">
+                    {questionText}
+                  </Question>
+
+                  <textarea
+                    rows={4}
+                    value={answers[index] || ''}
+                    readOnly={ready || locked}
+                    disabled={busy}
+                    aria-label={`Answer to question ${index + 1}`}
+                    onChange={(event) => handleAnswerChange(index, event.target.value)}
+                    placeholder="Write your answer here..."
+                    style={{
+                      ...textareaStyle,
+                      opacity: ready ? 0.8 : 1,
+                    }}
+                  />
+
+                  {/* SUCCESSFUL IMAGE */}
+
+                  {ready && (
+                    <div style={{ marginTop: '16px' }}>
+                      <img
+                        src={images[index]}
+                        alt={`Discussion image ${index + 1}`}
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          maxWidth: '320px',
+                          margin: '0 auto',
+                          borderRadius: '10px',
+                          border: `1px solid ${successBorder}`,
+                        }}
+                      />
+
+                      <p
+                        style={{
+                          fontSize: '13px',
+                          color: successColor,
+                          textAlign: 'center',
+                          marginBottom: 0,
+                        }}
+                      >
+                        ✓ Your image has been saved.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* FAILED IMAGE */}
+
+                  {failed && (
+                    <div
                       style={{
-                        color: prepared ? '#238636' : theme.colors.text,
-                        fontSize: '13px',
+                        marginTop: '12px',
+                        fontSize: '14px',
+                        lineHeight: 1.5,
                       }}
                     >
-                      {prepared ? '✓ Prepared' : 'Preparation needed'}
-                    </strong>
-                  </div>
+                      <strong style={{ color: errorColor }}>Image unavailable</strong>
 
-                  <div style={{ marginTop: '8px', fontSize: '14px', opacity: 0.8 }}>
-                    Conversation partner: {partner.email}
-                  </div>
-                </button>
+                      <p
+                        style={{
+                          margin: '6px 0 0',
+                          opacity: 0.85,
+                        }}
+                      >
+                        We couldn't create an image from this answer. You can revise your answer or
+                        try again without changing it.
+                      </p>
+                    </div>
+                  )}
+                </section>
               );
             })}
-          </div>
-        )}
 
-        {/* SELECTED SESSION */}
+            {/* IMAGE GENERATION */}
 
-        {selectedParticipation && (
-          <div
-            style={{
-              marginTop: '32px',
-              paddingTop: '28px',
-              borderTop: `1px solid ${theme.colors.cardBorder}`,
-            }}
-          >
-            <h2 style={{ color: theme.colors.text }}>Prepare Your Images</h2>
-
-            <Instructions $color={theme.colors.text}>
-              Your conversation partner is{' '}
-              <strong>{getPartner(selectedParticipation).email}</strong>.
-            </Instructions>
-
-            {/* STEP 1: QUESTIONS */}
-
-            <div style={{ marginTop: '28px' }}>
-              <h3 style={{ color: theme.colors.text }}>Step 1: Discussion Questions</h3>
-
-              {hasQuestions ? (
-                <Instructions $color={theme.colors.text}>
-                  Your personalized questions have been generated.
-                </Instructions>
-              ) : (
-                <>
-                  <Instructions $color={theme.colors.text}>
-                    Generate three personalized questions based on your pre-game surveys.
-                  </Instructions>
-
-                  <button
-                    type="button"
-                    onClick={handleGenerateQuestions}
-                    disabled={isGeneratingQuestions}
-                    style={buttonStyle(theme, isGeneratingQuestions)}
+            {!complete && !locked && (
+              <div style={{ marginTop: '24px' }}>
+                {busy && (
+                  <div
+                    role="status"
+                    style={{
+                      textAlign: 'center',
+                      color: theme.colors.text,
+                    }}
                   >
-                    {isGeneratingQuestions ? 'Generating questions...' : 'Generate Questions'}
-                  </button>
-                </>
-              )}
-            </div>
+                    <p>Creating your images. This may take a moment...</p>
 
-            {/* STEP 2: ANSWERS */}
+                    <progress
+                      aria-label="Generating images"
+                      style={{
+                        width: '100%',
+                        accentColor: theme.colors.primaryButton,
+                      }}
+                    />
+                  </div>
+                )}
 
-            {hasQuestions && !hasImages && (
-              <div style={{ marginTop: '32px' }}>
-                <h3 style={{ color: theme.colors.text }}>Step 2: Answer Your Questions</h3>
-
-                <Instructions $color={theme.colors.text}>
-                  Answer each question with enough detail to give the image generator something
-                  meaningful to work with.
-                </Instructions>
-
-                {questions.map((question, index) => {
-                  const questionText = typeof question === 'string' ? question : question.question;
-
-                  return (
-                    <div key={index} style={{ marginTop: '24px' }}>
-                      <Question $background={theme.colors.primaryButton} $color="white">
-                        {questionText}
-                      </Question>
-
-                      <textarea
-                        value={answers[index] || ''}
-                        onChange={(event) => handleAnswerChange(index, event.target.value)}
-                        placeholder="Write your answer here..."
-                        rows={4}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          marginTop: '12px',
-                          padding: '14px',
-                          borderRadius: '8px',
-                          border: `1px solid ${theme.colors.cardBorder}`,
-                          background: theme.colors.background,
-                          color: theme.colors.text,
-                          fontSize: '15px',
-                          resize: 'vertical',
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-
-                <div style={{ marginTop: '28px' }}>
-                  <h3 style={{ color: theme.colors.text }}>Step 3: Generate Your Images</h3>
-
-                  <Instructions $color={theme.colors.text}>
-                    Once you've answered all three questions, generate your three personalized
-                    discussion images.
-                  </Instructions>
-
-                  <button
-                    type="button"
-                    onClick={handleGenerateImages}
-                    disabled={isGeneratingImages}
-                    style={buttonStyle(theme, isGeneratingImages)}
-                  >
-                    {isGeneratingImages ? 'Generating images...' : 'Generate Images'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3: COMPLETED */}
-
-            {hasImages && (
-              <div style={{ marginTop: '32px' }}>
-                <h3 style={{ color: '#238636' }}>✓ Preparation Complete</h3>
-
-                <Instructions $color={theme.colors.text}>
-                  Your three discussion images are ready. You can view them here, and they will also
-                  appear on the Game page when you're ready to have your conversation.
-                </Instructions>
-
-                <div
+                <button
+                  type="button"
+                  disabled={busy || answered !== 3}
+                  onClick={createImages}
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: '16px',
-                    marginTop: '24px',
+                    ...buttonStyle,
+                    opacity: busy || answered !== 3 ? 0.6 : 1,
+                    cursor: busy || answered !== 3 ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  {generatedImages.map((image, index) => (
-                    <div key={index}>
-                      <strong style={{ color: theme.colors.text }}>Image {index + 1}</strong>
+                  {busy
+                    ? 'Creating Images...'
+                    : images.length > 0
+                    ? 'Retry Missing Images'
+                    : 'Create My Images'}
+                </button>
 
-                      <img
-                        src={image}
-                        alt={`Prepared discussion image ${index + 1}`}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          marginTop: '8px',
-                          borderRadius: '10px',
-                          border: `1px solid ${theme.colors.cardBorder}`,
-                        }}
-                      />
-                    </div>
-                  ))}
-                </div>
+                {answered !== 3 && (
+                  <p
+                    style={{
+                      fontSize: '13px',
+                      textAlign: 'center',
+                      color: theme.colors.text,
+                      opacity: 0.7,
+                    }}
+                  >
+                    Answer all three questions to continue.
+                  </p>
+                )}
+
+                {images.length > 0 && !busy && (
+                  <p
+                    style={{
+                      fontSize: '13px',
+                      textAlign: 'center',
+                      color: theme.colors.text,
+                      opacity: 0.8,
+                    }}
+                  >
+                    Your successful images will be preserved. Only missing images will be
+                    regenerated.
+                  </p>
+                )}
               </div>
             )}
-          </div>
+
+            {/* PREPARATION COMPLETE */}
+
+            {complete && (
+              <div
+                role="status"
+                style={{
+                  marginTop: '28px',
+                  padding: '20px',
+                  textAlign: 'center',
+                  borderRadius: '10px',
+                  border: `1px solid ${successBorder}`,
+                  background: successBackground,
+                  color: theme.colors.text,
+                }}
+              >
+                <h3
+                  style={{
+                    color: successColor,
+                    marginTop: 0,
+                  }}
+                >
+                  ✓ Preparation Complete
+                </h3>
+
+                <p style={{ fontSize: '14px', lineHeight: 1.5 }}>
+                  Your three discussion images are ready. Return to your dashboard and follow the
+                  researcher's instructions.
+                </p>
+
+                <Link
+                  to="/members"
+                  style={{
+                    ...buttonStyle,
+                    display: 'block',
+                    boxSizing: 'border-box',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                  }}
+                >
+                  Finish Preparation
+                </Link>
+              </div>
+            )}
+          </>
         )}
 
+        {/* ERROR MESSAGE */}
+
         {error && (
-          <p role="alert" style={{ color: 'red', marginTop: '20px' }}>
+          <p
+            role="alert"
+            style={{
+              color: errorColor,
+              fontSize: '14px',
+              lineHeight: 1.5,
+              marginTop: '20px',
+            }}
+          >
             {error}
           </p>
         )}
       </SurveyCard>
     </SurveyContainer>
   );
-}
-
-function buttonStyle(theme, disabled = false) {
-  return {
-    width: '100%',
-    marginTop: '16px',
-    padding: '14px 24px',
-    border: 'none',
-    borderRadius: '8px',
-    background: theme.colors.primaryButton,
-    color: 'white',
-    fontSize: '16px',
-    fontWeight: 'bold',
-    cursor: disabled ? 'default' : 'pointer',
-    opacity: disabled ? 0.6 : 1,
-  };
 }
 
 export default Preparation;

@@ -23,7 +23,18 @@ module Mutations
         }
       end
 
-      game_session.update!(status: "completed")
+      ActiveRecord::Base.transaction do
+        game_session.update!(status: "completed")
+
+        completed_at = Time.current
+
+        game_session.game_participations.each do |participation|
+          participation.update!(
+            conversation_completed_at:
+              participation.conversation_completed_at || completed_at
+          )
+        end
+      end
 
       {
         success: true,
