@@ -6,19 +6,9 @@ import { useTheme } from '../../context/ThemeContext';
 import client from '../../utils/apolloClient';
 
 import { GET_GAME_SESSION_FOR_PRESENTATION } from '../../utils/graphqlQueries';
+import { CONTROL_QUESTIONS } from '../../constants/controlQuestions';
 
-import {
-  SurveyContainer,
-  SurveyCard,
-  Instructions,
-  Question,
-} from '../experiment/PreGameSurvey.styles';
-
-const CONTROL_QUESTIONS = [
-  'What is your favorite color?',
-  'What was the name of your first pet?',
-  'What is something you have always wanted to learn?',
-];
+import { SurveyContainer, SurveyCard, Instructions } from '../experiment/PreGameSurvey.styles';
 
 const COMPLETE_GAME_SESSION_MUTATION = gql`
   mutation CompleteGameSession($id: ID!) {
@@ -39,7 +29,7 @@ function GameSessionPresentation() {
   const { theme } = useTheme();
 
   const [gameSession, setGameSession] = useState(null);
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -61,7 +51,7 @@ function GameSessionPresentation() {
 
         if (isMounted) {
           setGameSession(data.gameSessionForPresentation);
-          setCurrentImageIndex(0);
+          setCurrentSlideIndex(0);
         }
       } catch (error) {
         console.error('Failed to load game session:', error);
@@ -124,14 +114,17 @@ function GameSessionPresentation() {
     ? imageSlides.every((slide) => Boolean(slide.image))
     : true;
 
-  const currentSlide = imageSlides[currentImageIndex];
+  const slideCount = isAiMediated ? imageSlides.length : CONTROL_QUESTIONS.length;
+  const isLastSlide = currentSlideIndex === slideCount - 1;
+  const materialLabel = isAiMediated ? 'images' : 'questions';
+  const currentSlide = imageSlides[currentSlideIndex];
 
-  const handlePreviousImage = () => {
-    setCurrentImageIndex((previous) => Math.max(0, previous - 1));
+  const handlePreviousSlide = () => {
+    setCurrentSlideIndex((previous) => Math.max(0, previous - 1));
   };
 
-  const handleNextImage = () => {
-    setCurrentImageIndex((previous) => Math.min(5, previous + 1));
+  const handleNextSlide = () => {
+    setCurrentSlideIndex((previous) => Math.min(slideCount - 1, previous + 1));
   };
 
   const handleCompleteSession = async () => {
@@ -144,8 +137,10 @@ function GameSessionPresentation() {
       return;
     }
 
-    if (isAiMediated && currentImageIndex !== 5) {
-      setError('Please go through all six images before completing this session.');
+    if (!isLastSlide) {
+      setError(
+        `Please go through all ${slideCount} ${materialLabel} before completing this session.`
+      );
       return;
     }
 
@@ -323,7 +318,9 @@ function GameSessionPresentation() {
                           {currentSlide.user.email}'s Image {currentSlide.imageNumber}
                         </strong>
 
-                        <strong>Image {currentImageIndex + 1} of 6</strong>
+                        <strong>
+                          Image {currentSlideIndex + 1} of {slideCount}
+                        </strong>
                       </div>
 
                       <div
@@ -364,7 +361,7 @@ function GameSessionPresentation() {
                               height: '6px',
                               borderRadius: '4px',
                               background:
-                                index <= currentImageIndex
+                                index <= currentSlideIndex
                                   ? theme.colors.primaryButton
                                   : theme.colors.cardBorder,
                             }}
@@ -382,18 +379,18 @@ function GameSessionPresentation() {
                       >
                         <button
                           type="button"
-                          onClick={handlePreviousImage}
-                          disabled={currentImageIndex === 0}
-                          style={navigationButtonStyle(currentImageIndex === 0, true)}
+                          onClick={handlePreviousSlide}
+                          disabled={currentSlideIndex === 0}
+                          style={navigationButtonStyle(currentSlideIndex === 0, true)}
                         >
                           Previous
                         </button>
 
                         <button
                           type="button"
-                          onClick={handleNextImage}
-                          disabled={currentImageIndex === 5}
-                          style={navigationButtonStyle(currentImageIndex === 5)}
+                          onClick={handleNextSlide}
+                          disabled={isLastSlide}
+                          style={navigationButtonStyle(isLastSlide)}
                         >
                           Next
                         </button>
@@ -432,13 +429,80 @@ function GameSessionPresentation() {
                   </Instructions>
 
                   <div style={{ marginTop: '24px' }}>
-                    {CONTROL_QUESTIONS.map((question, index) => (
-                      <div key={index} style={{ marginBottom: '20px' }}>
-                        <Question $background={theme.colors.primaryButton} $color="white">
-                          {question}
-                        </Question>
-                      </div>
-                    ))}
+                    <strong style={{ color: theme.colors.text }}>
+                      Question {currentSlideIndex + 1} of {slideCount}
+                    </strong>
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        minHeight: '190px',
+                        padding: '24px',
+                        boxSizing: 'border-box',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        textAlign: 'center',
+                        borderRadius: '10px',
+                        background: theme.colors.background,
+                        border: `1px solid ${theme.colors.cardBorder}`,
+                        color: theme.colors.text,
+                        fontSize: '22px',
+                        lineHeight: 1.5,
+                        fontWeight: 500,
+                      }}
+                    >
+                      {CONTROL_QUESTIONS[currentSlideIndex]}
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: '6px',
+                        marginTop: '16px',
+                      }}
+                    >
+                      {CONTROL_QUESTIONS.map((question, index) => (
+                        <div
+                          key={index}
+                          style={{
+                            flex: 1,
+                            height: '6px',
+                            borderRadius: '4px',
+                            background:
+                              index <= currentSlideIndex
+                                ? theme.colors.primaryButton
+                                : theme.colors.cardBorder,
+                          }}
+                        />
+                      ))}
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        marginTop: '20px',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={handlePreviousSlide}
+                        disabled={currentSlideIndex === 0}
+                        style={navigationButtonStyle(currentSlideIndex === 0, true)}
+                      >
+                        Previous
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleNextSlide}
+                        disabled={isLastSlide}
+                        style={navigationButtonStyle(isLastSlide)}
+                      >
+                        Next
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -448,23 +512,12 @@ function GameSessionPresentation() {
                   <button
                     type="button"
                     onClick={handleCompleteSession}
-                    disabled={
-                      isCompleting ||
-                      !hasDiscussionMaterials ||
-                      (isAiMediated && currentImageIndex !== 5)
-                    }
+                    disabled={isCompleting || !hasDiscussionMaterials || !isLastSlide}
                     style={{
                       ...completeButtonStyle,
-                      opacity:
-                        isCompleting ||
-                        !hasDiscussionMaterials ||
-                        (isAiMediated && currentImageIndex !== 5)
-                          ? 0.6
-                          : 1,
+                      opacity: isCompleting || !hasDiscussionMaterials || !isLastSlide ? 0.6 : 1,
                       cursor:
-                        isCompleting ||
-                        !hasDiscussionMaterials ||
-                        (isAiMediated && currentImageIndex !== 5)
+                        isCompleting || !hasDiscussionMaterials || !isLastSlide
                           ? 'default'
                           : 'pointer',
                     }}
@@ -472,9 +525,9 @@ function GameSessionPresentation() {
                     {isCompleting ? 'Completing Session...' : 'Complete Session'}
                   </button>
 
-                  {isAiMediated && currentImageIndex !== 5 && (
+                  {!isLastSlide && (
                     <Instructions $color={theme.colors.text}>
-                      Go through all six images before completing this session.
+                      Go through all {slideCount} {materialLabel} before completing this session.
                     </Instructions>
                   )}
                 </div>

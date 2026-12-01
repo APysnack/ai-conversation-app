@@ -11,6 +11,8 @@ module Types
 
       field :game_participations, [Types::Models::GameParticipationType], null: false
 
+      field :preparation_available, Boolean, null: false
+
       field :created_at, String, null: false
       field :updated_at, String, null: false
 
@@ -19,6 +21,16 @@ module Types
           .where(game_session_id: object.id)
           .includes(:user)
           .order(:created_at)
+      end
+
+      def preparation_available
+        return false unless object.condition == "ai_mediated"
+
+        [object.user_one, object.user_two].all? do |user|
+          survey = user.settings&.dig("preGameSurvey")
+
+          survey.is_a?(Hash) && survey.any?
+        end
       end
     end
   end

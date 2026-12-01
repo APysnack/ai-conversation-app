@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useDispatch } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 
 import {
   SurveyContainer,
@@ -28,6 +29,9 @@ import { updateUserSettings } from '../../store/thunks';
 function PreGameSurvey() {
   const { theme } = useTheme();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const [isSaving, setIsSaving] = useState(false);
+  const [submissionError, setSubmissionError] = useState('');
 
   const [demographics, setDemographics] = useState({
     age: '',
@@ -44,26 +48,6 @@ function PreGameSurvey() {
     personalInformation: '',
     hiddenFact: '',
   });
-
-  useEffect(() => {
-    console.log('Demographics:', demographics);
-  }, [demographics]);
-
-  useEffect(() => {
-    console.log('Interests:', interests);
-  }, [interests]);
-
-  useEffect(() => {
-    console.log('Pets:', pets);
-  }, [pets]);
-
-  useEffect(() => {
-    console.log('Collections:', collections);
-  }, [collections]);
-
-  useEffect(() => {
-    console.log('Answers:', answers);
-  }, [answers]);
 
   const handleDemographic = (question, value) => {
     setDemographics((previous) => ({
@@ -102,6 +86,9 @@ function PreGameSurvey() {
   };
 
   const handleSubmit = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSubmissionError('');
     const formData = {
       preGameSurvey: {
         comfort: answers.comfort,
@@ -114,14 +101,13 @@ function PreGameSurvey() {
       },
     };
 
-    console.log('Form submission:', formData);
-
-    const result = await dispatch(updateUserSettings(formData));
-
-    if (updateUserSettings.fulfilled.match(result)) {
-      console.log('Survey successfully saved!');
-    } else {
-      console.error('Failed to save survey:', result.payload);
+    try {
+      await dispatch(updateUserSettings(formData)).unwrap();
+      navigate('/members');
+    } catch (error) {
+      setSubmissionError('Unable to save your survey. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -363,11 +349,18 @@ function PreGameSurvey() {
           ))}
         </SelectionOptions>
 
+        {submissionError && (
+          <p role="alert" style={{ color: theme.colors.text }}>
+            {submissionError}
+          </p>
+        )}
+
         {/* SUBMIT */}
 
         <button
           type="button"
           onClick={handleSubmit}
+          disabled={isSaving}
           style={{
             marginTop: '30px',
             padding: '12px 24px',
@@ -380,7 +373,7 @@ function PreGameSurvey() {
             cursor: 'pointer',
           }}
         >
-          Submit
+          {isSaving ? 'Saving...' : 'Submit'}
         </button>
       </SurveyCard>
     </SurveyContainer>

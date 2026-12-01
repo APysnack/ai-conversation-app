@@ -11,90 +11,107 @@ module Mutations
     def resolve(participation_id:)
       user = context[:current_user]
 
-      return {
-        success: false,
-        questions: []
-      } unless user
-
-      # Find the current user's participation.
-      participation = user.game_participations.find_by(
+      participation = user&.game_participations&.find_by(
         id: participation_id
       )
 
-      return {
-        success: false,
-        questions: []
-      } unless participation
+      return failure unless participation
 
-      game_session = participation.game_session
+      session = participation.game_session
 
-      # Question generation is only for AI-mediated sessions.
-      unless game_session.condition == "ai_mediated"
-        return {
-          success: false,
-          questions: []
-        }
-      end
+      return failure unless session.condition == "ai_mediated"
 
-      # Determine the other participant from the shared game session.
-      partner =
-        if game_session.user_one_id == user.id
-          game_session.user_two
-        else
-          game_session.user_one
+      participation.with_lock do
+        existing_data = participation.preparation_data || {}
+        questions = existing_data["questions"]
+
+        # Return existing questions without another API request.
+        if valid_questions?(questions)
+          return {
+            success: true,
+            questions: questions
+          }
         end
 
-      # Retrieve both participants' pregame surveys.
-      current_user_survey =
-        user.settings&.dig("preGameSurvey") || {}
+        return failure if participation.conversation_completed_at.present? ||
+                          session.reload.status == "completed"
 
-      partner_survey =
-        partner.settings&.dig("preGameSurvey") || {}
+        partner =
+          if session.user_one_id == user.id
+            session.user_two
+          else
+            session.user_one
+          end
 
-      # Read configuration directly from the game session.
-      system_settings =
-        game_session.system_settings.presence ||
-        GameConfiguration::SYSTEM_SETTINGS
+        return failure unless partner
 
-      # Generate the questions.
-      response = GeminiService.test(
-        current_user_survey,
-        partner_survey,
-        system_settings
-      )
+        current_user_survey =
+          user.reload.settings&.dig("preGameSurvey") || {}
 
-      parsed_response = JSON.parse(response)
-      questions = parsed_response["questions"]
+        partner_survey =
+          partner.reload.settings&.dig("preGameSurvey") || {}
 
-      unless questions.is_a?(Array) && questions.length == 3
-        raise "Gemini did not return exactly three questions."
+        # Both participants must complete their surveys
+        # before personalized questions can be generated.
+        return failure unless survey_completed?(current_user_survey)
+        return failure unless survey_completed?(partner_survey)
+
+        system_settings =
+          session.system_settings.presence ||
+          GameConfiguration::SYSTEM_SETTINGS
+
+        response = GeminiService.test(
+          current_user_survey,
+          partner_survey,
+          system_settings
+        )
+
+        parsed_response = JSON.parse(response)
+        questions = parsed_response["questions"]
+
+        return failure unless valid_questions?(questions)
+
+        participation.update!(
+          preparation_data: existing_data.merge(
+            "questions" => questions
+          )
+        )
+
+        {
+          success: true,
+          questions: questions
+        }
       end
-
-      # Preserve existing preparation data.
-      existing_data = participation.preparation_data || {}
-
-      updated_data = existing_data.merge(
-        "questions" => questions
-      )
-
-      # Save the questions to this participant's record.
-      participation.update!(
-        preparation_data: updated_data
-      )
-
-      {
-        success: true,
-        questions: questions
-      }
     rescue StandardError => e
       Rails.logger.error(
-        "Gemini error: #{e.class}: #{e.message}"
+        "Question generation failed: #{e.class}"
       )
 
-      Rails.logger.error(
-        e.backtrace.first(5).join("\n")
-      )
+      failure
+    end
 
+    private
+
+    def survey_completed?(survey)
+      survey.is_a?(Hash) && survey.any?
+    end
+
+    def valid_questions?(questions)
+      questions.is_a?(Array) &&
+        questions.length == 3 &&
+        questions.all? do |question|
+          text =
+            if question.is_a?(Hash)
+              question["question"]
+            else
+              question
+            end
+
+          text.is_a?(String) && text.strip.present?
+        end
+    end
+
+    def failure
       {
         success: false,
         questions: []

@@ -11,6 +11,7 @@ import {
 const initialState = {
   user: null,
   loading: true,
+  isUpdatingSettings: false,
   error: null,
 };
 
@@ -82,16 +83,16 @@ const userSlice = createSlice({
     // Update User Settings
     builder
       .addCase(updateUserSettings.pending, (state) => {
-        state.loading = true;
+        state.isUpdatingSettings = true;
         state.error = null;
       })
       .addCase(updateUserSettings.fulfilled, (state, action) => {
-        state.loading = false;
+        state.isUpdatingSettings = false;
         state.user = action.payload;
         state.error = null;
       })
       .addCase(updateUserSettings.rejected, (state, action) => {
-        state.loading = false;
+        state.isUpdatingSettings = false;
         state.error = action.payload;
       });
   },
