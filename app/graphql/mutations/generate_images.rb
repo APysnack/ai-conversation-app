@@ -1,4 +1,3 @@
-
 require "base64"
 
 module Mutations
@@ -34,7 +33,9 @@ module Mutations
 
       return failure unless partner
       return failure unless partner.id.to_s == partner_user_id.to_s
-      return failure unless session.game_participations.exists?(user_id: partner.id)
+      return failure unless session.game_participations.exists?(
+        user_id: partner.id
+      )
 
       return failure unless interactions.is_a?(Array) &&
                             interactions.length == 3
@@ -51,15 +52,13 @@ module Mutations
 
         saved = preparation["interactions"] || []
 
-        # Preserve valid images and replace failed images
-        # or old SVG placeholders with empty strings.
         images = Array.new(3) do |index|
           existing_image = participation.generated_images[index]
 
           valid_image?(existing_image) ? existing_image : ""
         end
 
-        # Validate all three interactions before generating images.
+        # Validate all three answers before generating images.
         normalized = interactions.each_with_index.map do |interaction, index|
           question =
             if questions[index].is_a?(Hash)
@@ -75,8 +74,7 @@ module Mutations
 
           response = interaction["response"].strip
 
-          # Do not allow an answer to change if its image
-          # has already been successfully generated.
+          # Preserve answers associated with successful images.
           if images[index].present?
             return failure unless saved[index].is_a?(Hash)
             return failure unless saved[index]["question"] == question
@@ -89,27 +87,84 @@ module Mutations
           }
         end
 
-        # Save the participant's answers.
+        # Prefer the exact survey information used during
+        # question generation.
+        question_context =
+          preparation["questionGenerationContext"] || {}
+
+        current_user_survey =
+          question_context["currentParticipantSurvey"] ||
+          user.reload.settings&.dig("preGameSurvey") ||
+          {}
+
+        partner_survey =
+          question_context["partnerSurvey"] ||
+          partner.reload.settings&.dig("preGameSurvey") ||
+          {}
+
+        system_settings =
+          question_context["systemSettings"].presence ||
+          session.system_settings.presence ||
+          GameConfiguration::SYSTEM_SETTINGS
+
+        return failure unless current_user_survey.is_a?(Hash) &&
+                              current_user_survey.any?
+
+        return failure unless partner_survey.is_a?(Hash) &&
+                              partner_survey.any?
+
+        # Older questions may not have a saved survey snapshot.
+        context_source =
+          if question_context["currentParticipantSurvey"].present? &&
+             question_context["partnerSurvey"].present?
+            "question_generation_snapshot"
+          else
+            "current_surveys"
+          end
+
+        existing_metadata =
+          preparation["imageGenerationMetadata"] || []
+
+        image_metadata = Array.new(3) do |index|
+          existing_metadata[index]
+        end
+
+        preparation = preparation.merge(
+          "interactions" => normalized
+        )
+
+        # Save answers before making external API requests.
         participation.update!(
-          preparation_data: preparation.merge(
-            "interactions" => normalized
-          ),
+          preparation_data: preparation,
           generated_images: images
         )
 
-        current_user_survey =
-          user.settings&.dig("preGameSurvey") || {}
-
-        partner_survey =
-          partner.settings&.dig("preGameSurvey") || {}
-
-        system_settings =
-          session.system_settings.presence ||
-          GameConfiguration::SYSTEM_SETTINGS
+        Rails.logger.info(
+          "Generating images for participation #{participation.id}. " \
+          "Current participant: #{user.id}. " \
+          "Partner: #{partner.id}. " \
+          "Context source: #{context_source}."
+        )
 
         normalized.each_with_index do |interaction, index|
           # Skip images that have already been generated.
           next if images[index].present?
+
+          metadata = {
+            "imageNumber" => index + 1,
+            "currentParticipantId" => user.id,
+            "partnerParticipantId" => partner.id,
+            "currentParticipantSurvey" => current_user_survey.deep_dup,
+            "partnerSurvey" => partner_survey.deep_dup,
+            "contextSource" => context_source,
+            "question" => interaction["question"],
+            "response" => interaction["response"],
+            "systemSettings" => system_settings.deep_dup,
+            "model" => ImageGenerationService::MODEL,
+            "promptVersion" => ImageGenerationService::PROMPT_VERSION,
+            "attemptedAt" => Time.current.iso8601,
+            "status" => "pending"
+          }
 
           begin
             result = ImageGenerationService.generate(
@@ -125,16 +180,37 @@ module Mutations
 
             if valid_image?(candidate)
               images[index] = candidate
+
+              metadata["status"] = "completed"
+              metadata["generatedAt"] = Time.current.iso8601
+              metadata["mimeType"] = result[:mime_type]
+            else
+              metadata["status"] = "failed"
+              metadata["failureReason"] = "invalid_or_missing_image"
             end
           rescue StandardError => e
+            metadata["status"] = "failed"
+            metadata["failureReason"] = e.class.name
+
             Rails.logger.warn(
               "Image generation failed at slot #{index}: #{e.class}"
             )
           end
+
+          image_metadata[index] = metadata
         end
 
         participation.update!(
+          preparation_data: preparation.merge(
+            "imageGenerationMetadata" => image_metadata
+          ),
           generated_images: images
+        )
+
+        Rails.logger.info(
+          "Image generation finished for participation " \
+          "#{participation.id}. " \
+          "Usable images: #{images.count { |image| valid_image?(image) }}/3"
         )
 
         {
@@ -146,6 +222,10 @@ module Mutations
       Rails.logger.error(
         "Image generation failed: #{e.class}"
       )
+
+      if ImageGenerationService.research_debug?
+        puts e.message
+      end
 
       failure
     end

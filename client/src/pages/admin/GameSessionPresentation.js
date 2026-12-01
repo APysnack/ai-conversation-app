@@ -7,6 +7,7 @@ import client from '../../utils/apolloClient';
 
 import { GET_GAME_SESSION_FOR_PRESENTATION } from '../../utils/graphqlQueries';
 import { CONTROL_QUESTIONS } from '../../constants/controlQuestions';
+import { isUsableImage, hasUsableImages } from '../../utils/imageUtils';
 
 import { SurveyContainer, SurveyCard, Instructions } from '../experiment/PreGameSurvey.styles';
 
@@ -111,10 +112,11 @@ function GameSessionPresentation() {
   }
 
   const hasDiscussionMaterials = isAiMediated
-    ? imageSlides.every((slide) => Boolean(slide.image))
+    ? hasUsableImages(userOneImages) && hasUsableImages(userTwoImages)
     : true;
 
   const slideCount = isAiMediated ? imageSlides.length : CONTROL_QUESTIONS.length;
+
   const isLastSlide = currentSlideIndex === slideCount - 1;
   const materialLabel = isAiMediated ? 'images' : 'questions';
   const currentSlide = imageSlides[currentSlideIndex];
@@ -414,9 +416,11 @@ function GameSessionPresentation() {
                       </Instructions>
 
                       <Instructions $color={theme.colors.text}>
-                        {gameSession.userOne.email}: {userOneImages.filter(Boolean).length}/3
+                        {gameSession.userOne.email}:{' '}
+                        {userOneImages.slice(0, 3).filter(isUsableImage).length}/3
                         <br />
-                        {gameSession.userTwo.email}: {userTwoImages.filter(Boolean).length}/3
+                        {gameSession.userTwo.email}:{' '}
+                        {userTwoImages.slice(0, 3).filter(isUsableImage).length}/3
                       </Instructions>
                     </div>
                   )}
@@ -432,6 +436,7 @@ function GameSessionPresentation() {
                     <strong style={{ color: theme.colors.text }}>
                       Question {currentSlideIndex + 1} of {slideCount}
                     </strong>
+
                     <div
                       style={{
                         marginTop: '12px',
