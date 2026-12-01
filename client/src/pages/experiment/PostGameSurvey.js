@@ -31,7 +31,9 @@ function PostGameSurvey() {
     data,
     loading: loadingParticipations,
     error: participationError,
-  } = useQuery(GET_MY_GAME_PARTICIPATIONS);
+  } = useQuery(GET_MY_GAME_PARTICIPATIONS, {
+    fetchPolicy: 'network-only',
+  });
 
   const [updateGameParticipation, { loading: isSubmitting }] = useMutation(
     UPDATE_GAME_PARTICIPATION_MUTATION

@@ -38,6 +38,8 @@ export const signInUser = createAsyncThunk(
         return rejectWithValue(data.signIn.message);
       }
 
+      await client.clearStore();
+
       return await getCurrentUser();
     } catch (error) {
       return rejectWithValue(error.message);
@@ -59,6 +61,8 @@ export const signUpUser = createAsyncThunk(
         return rejectWithValue(data.signUp.message);
       }
 
+      await client.clearStore();
+
       return await getCurrentUser();
     } catch (error) {
       return rejectWithValue(error.message);
@@ -72,6 +76,8 @@ export const signOutUser = createAsyncThunk('user/signOut', async (_, { rejectWi
     const { data } = await client.mutate({
       mutation: SIGN_OUT_MUTATION,
     });
+
+    await client.clearStore();
 
     if (data.signOut.success) {
       return null;
