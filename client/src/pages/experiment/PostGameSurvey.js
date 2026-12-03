@@ -440,7 +440,7 @@ function PostGameSurvey() {
             disabled={isSubmitting}
             $background={theme.colors.primaryButton}
           >
-            {isSubmitting ? 'Saving...' : 'All done! ✨'}
+            {isSubmitting ? 'Saving...' : 'Submit'}
           </SubmitButton>
 
           <p
