@@ -4,6 +4,8 @@ import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import styled from 'styled-components';
 
+import { hasSubmittedPostGameSurvey, isValidRating } from '../../utils/postGameSurveyUtils';
+
 import { SurveyContainer, SurveyCard, Instructions } from './PreGameSurvey.styles';
 
 import { useTheme } from '../../context/ThemeContext';
@@ -178,6 +180,84 @@ const NoticeIcon = styled.span`
   font-size: 15px;
 `;
 
+const RatingValue = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+`;
+
+const RatingNumber = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: ${({ $accent }) => `${$accent}20`};
+  border: 1px solid ${({ $accent }) => `${$accent}40`};
+  color: ${({ $accent }) => $accent};
+  font-size: 13px;
+  font-weight: 600;
+`;
+
+/* ============================================================
+   POST-GAME SURVEY FIELDS
+   ============================================================ */
+
+const POST_GAME_RATINGS = [
+  {
+    name: 'enjoyment',
+    label: 'Enjoyment',
+    accent: '#F6CA86',
+    anchors: {
+      1: 'Not at all',
+      4: 'Moderately',
+      7: 'Very much',
+    },
+  },
+  {
+    name: 'connection',
+    label: 'Social connection',
+    accent: '#F3A7C6',
+    anchors: {
+      1: 'Not at all connected',
+      4: 'Somewhat connected',
+      7: 'Very connected',
+    },
+  },
+  {
+    name: 'disclosureComfort',
+    label: 'Comfort sharing personal information',
+    accent: '#8EDDB2',
+    anchors: {
+      1: 'Very uncomfortable',
+      4: 'Neutral',
+      7: 'Very comfortable',
+    },
+  },
+  {
+    name: 'perceivedUnderstanding',
+    label: 'Feeling understood',
+    accent: '#8DCFF4',
+    anchors: {
+      1: 'Not at all',
+      4: 'Somewhat',
+      7: 'Very much',
+    },
+  },
+  {
+    name: 'interactionAgain',
+    label: 'Willingness to interact again',
+    accent: '#B9A4F4',
+    anchors: {
+      1: 'Very unlikely',
+      4: 'Neither likely nor unlikely',
+      7: 'Very likely',
+    },
+  },
+];
+
 /* ============================================================
    USER DATA
    ============================================================ */
@@ -189,7 +269,6 @@ function UserData() {
 
   const settings = currentUser?.settings || {};
   const preGameSurvey = settings.preGameSurvey || {};
-  const demographics = preGameSurvey.demographics || {};
 
   const { data, loading, error } = useQuery(GET_MY_GAME_PARTICIPATIONS, {
     fetchPolicy: 'network-only',
@@ -202,7 +281,7 @@ function UserData() {
       <SurveyCard $background={theme.colors.card}>
         <PageTitle $colors={theme.colors}>My Data</PageTitle>
 
-        {/* ==================== PRE-GAME SURVEY ==================== */}
+        {/* PRE-GAME SURVEY */}
 
         <SectionTitle
           title="Pre-game Survey"
@@ -215,11 +294,40 @@ function UserData() {
         <DataCard theme={theme}>
           <DataRow label="Interests" value={formatArray(preGameSurvey.interests)} theme={theme} />
 
-          <DataRow label="Pets" value={formatArray(preGameSurvey.pets)} theme={theme} />
+          <DataRow
+            label="Meaningful relationships"
+            value={formatArray(preGameSurvey.relationships)}
+            theme={theme}
+          />
+
+          {preGameSurvey.petDetails && (
+            <DataRow label="Pet details" value={preGameSurvey.petDetails} theme={theme} />
+          )}
+
+          {preGameSurvey.otherRelationship && (
+            <DataRow
+              label="Other meaningful relationships"
+              value={preGameSurvey.otherRelationship}
+              theme={theme}
+              multiline
+            />
+          )}
 
           <DataRow
-            label="Collections"
-            value={formatArray(preGameSurvey.collections)}
+            label="Personality characteristics"
+            value={formatArray(preGameSurvey.personalityTraits)}
+            theme={theme}
+          />
+
+          <DataRow
+            label="Valued interpersonal qualities"
+            value={formatArray(preGameSurvey.valuedQualities)}
+            theme={theme}
+          />
+
+          <DataRow
+            label="Preferred conversation topics"
+            value={formatArray(preGameSurvey.conversationTopics)}
             theme={theme}
           />
 
@@ -234,26 +342,20 @@ function UserData() {
         <SubsectionTitle title="Comfort & Preferences" theme={theme} />
 
         <DataCard theme={theme}>
-          <DataRow label="Comfort meeting new people" value={preGameSurvey.comfort} theme={theme} />
+          <DataRow
+            label="Comfort meeting new people"
+            value={formatPreGameRating(preGameSurvey.comfort)}
+            theme={theme}
+          />
 
           <DataRow
             label="Comfort sharing personal information"
-            value={preGameSurvey.personalInformation}
+            value={formatPreGameRating(preGameSurvey.personalInformation)}
             theme={theme}
           />
         </DataCard>
 
-        <SubsectionTitle title="Demographics" theme={theme} />
-
-        <DataCard theme={theme}>
-          <DataRow label="Age" value={demographics.age} theme={theme} />
-
-          <DataRow label="Gender" value={demographics.gender} theme={theme} />
-
-          <DataRow label="Race/ethnicity" value={demographics.raceEthnicity} theme={theme} />
-        </DataCard>
-
-        {/* ==================== GAME DATA ==================== */}
+        {/* GAME DATA */}
 
         <SectionTitle
           title="Game Data"
@@ -293,9 +395,9 @@ function GameDataSection({ participation, theme }) {
 
   const completed = Boolean(participation.conversationCompletedAt);
 
-  const answer = participation.postGameSurvey?.interactionAgain;
+  const postGameSurvey = participation.postGameSurvey || {};
 
-  const hasPostGameSurvey = Number.isInteger(answer) && answer >= 1 && answer <= 7;
+  const hasPostGameSurvey = hasSubmittedPostGameSurvey(postGameSurvey);
 
   return (
     <ConversationCard $colors={theme.colors}>
@@ -317,15 +419,30 @@ function GameDataSection({ participation, theme }) {
           value={<CompletionStatus completed={hasPostGameSurvey} theme={theme} />}
           theme={theme}
         />
-
-        {hasPostGameSurvey && (
-          <DataRow
-            label="Likelihood of interacting with this person again"
-            value={formatInteractionAgain(answer)}
-            theme={theme}
-          />
-        )}
       </div>
+
+      {hasPostGameSurvey && (
+        <>
+          <SubsectionTitle title="Your Survey Responses" theme={theme} />
+
+          <div>
+            {POST_GAME_RATINGS.map((rating) => (
+              <DataRow
+                key={rating.name}
+                label={rating.label}
+                value={
+                  <SurveyRating
+                    value={postGameSurvey[rating.name]}
+                    accent={rating.accent}
+                    anchors={rating.anchors}
+                  />
+                }
+                theme={theme}
+              />
+            ))}
+          </div>
+        </>
+      )}
 
       {!hasPostGameSurvey &&
         (completed ? (
@@ -350,6 +467,20 @@ function CompletionStatus({ completed, theme }) {
       {completed && <span aria-hidden="true">✓</span>}
       {completed ? 'Completed' : 'Not completed'}
     </StatusText>
+  );
+}
+
+function SurveyRating({ value, accent, anchors }) {
+  if (!isValidRating(value)) {
+    return '—';
+  }
+
+  return (
+    <RatingValue>
+      <RatingNumber $accent={accent}>{value} / 7</RatingNumber>
+
+      {anchors[value] && <span>{anchors[value]}</span>}
+    </RatingValue>
   );
 }
 
@@ -409,22 +540,10 @@ function formatValue(value) {
   return value;
 }
 
-function formatInteractionAgain(value) {
-  if (!value) {
-    return '—';
-  }
+function formatPreGameRating(value) {
+  const number = Number(value);
 
-  const labels = {
-    1: 'Very unlikely',
-    2: 'Unlikely',
-    3: 'Somewhat unlikely',
-    4: 'Neutral',
-    5: 'Somewhat likely',
-    6: 'Likely',
-    7: 'Very likely',
-  };
-
-  return `${value} — ${labels[value] || ''}`;
+  return isValidRating(number) ? `${number} / 7` : '—';
 }
 
 export default UserData;

@@ -1,5 +1,7 @@
 import { isUsableImage, hasUsableImages } from '../../utils/imageUtils';
 
+import { hasSubmittedPostGameSurvey as isPostGameSurveyComplete } from '../../utils/postGameSurveyUtils';
+
 export const DEFAULT_SYSTEM_SETTINGS = {
   humor: 'high',
   ambiguity: 'high',
@@ -23,9 +25,7 @@ export function hasGeneratedImages(participation) {
 }
 
 export function hasSubmittedPostGameSurvey(participation) {
-  const answer = participation?.postGameSurvey?.interactionAgain;
-
-  return Number.isInteger(answer) && answer >= 1 && answer <= 7;
+  return isPostGameSurveyComplete(participation?.postGameSurvey);
 }
 
 export function formatCondition(condition) {

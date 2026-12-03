@@ -259,7 +259,7 @@ function PreGameSurvey() {
           value={answers.comfort}
           onChange={(value) => handleAnswer('comfort', value)}
           labels={[
-            'Ahh, new people scare me!',
+            'Ahh, new people scare me',
             'Somewhere in between',
             'I love meeting new people!',
           ]}
@@ -385,7 +385,7 @@ function PreGameSurvey() {
         {/* 8. SOMETHING PEOPLE WOULDN'T GUESS */}
 
         <QuestionHeader
-          label="🎁 A little surprise"
+          label="🧩 Another piece of you"
           accent={QUESTION_COLORS.hiddenFact}
           question="What's one thing people wouldn't guess about you?"
           theme={theme}
@@ -430,7 +430,7 @@ function PreGameSurvey() {
           disabled={isSaving}
           $background={theme.colors.primaryButton}
         >
-          {isSaving ? 'Saving...' : 'All done! ✨'}
+          {isSaving ? 'Saving...' : 'Submit'}
         </SubmitButton>
       </SurveyCard>
     </SurveyContainer>
