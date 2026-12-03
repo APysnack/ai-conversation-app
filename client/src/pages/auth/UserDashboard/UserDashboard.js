@@ -7,12 +7,7 @@ import { DashboardContainer, DashboardCard, DashboardTitle } from './DashboardEl
 import { useTheme } from '../../../context/ThemeContext';
 import { GET_MY_GAME_PARTICIPATIONS } from '../../../utils/graphqlQueries';
 import { hasUsableImages } from '../../../utils/imageUtils';
-
-function hasSurvey(participation) {
-  const answer = participation?.postGameSurvey?.interactionAgain;
-
-  return Number.isInteger(answer) && answer >= 1 && answer <= 7;
-}
+import { hasSubmittedPostGameSurvey } from '../../../utils/postGameSurveyUtils';
 
 function isPrepared(participation) {
   return hasUsableImages(participation?.generatedImages);
@@ -54,7 +49,8 @@ function UserDashboard() {
     Array.isArray(ai?.preparationData?.questions) && ai.preparationData.questions.length > 0;
 
   const finished = (participation) =>
-    !!participation?.conversationCompletedAt && hasSurvey(participation);
+    !!participation?.conversationCompletedAt &&
+    hasSubmittedPostGameSurvey(participation?.postGameSurvey);
 
   const completed = [preGameComplete, prepared, finished(ai), finished(control)].filter(
     Boolean
