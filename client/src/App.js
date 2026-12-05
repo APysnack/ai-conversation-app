@@ -2,6 +2,7 @@ import './App.css';
 import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { fetchCurrentUser } from './store/thunks';
@@ -22,6 +23,7 @@ import UserData from './pages/experiment/UserData';
 
 import AdminPage from './pages/AdminPage';
 import GameSessionPresentation from './pages/admin/GameSessionPresentation';
+import Analytics from './pages/admin/Analytics';
 
 function AdminRoute() {
   const user = useSelector((state) => state.user.user);
@@ -41,6 +43,16 @@ function AdminGameSessionRoute() {
   }
 
   return <GameSessionPresentation />;
+}
+
+function AdminAnalyticsRoute() {
+  const user = useSelector((state) => state.user.user);
+
+  if (!user?.isAdmin) {
+    return <Navigate to="/members" replace />;
+  }
+
+  return <Analytics />;
 }
 
 function App() {
@@ -84,6 +96,11 @@ function App() {
             <Route path="/data" element={<ProtectedRoute element={<UserData />} />} />
 
             <Route path="/admin" element={<ProtectedRoute element={<AdminRoute />} />} />
+
+            <Route
+              path="/admin/analytics"
+              element={<ProtectedRoute element={<AdminAnalyticsRoute />} />}
+            />
 
             <Route
               path="/admin/game-sessions/:id"
