@@ -26,6 +26,7 @@ Rails.application.routes.draw do
     get "/postgame/:gameId", to: "frontend#index"
     get "/data", to: "frontend#index"
     get "/admin", to: "frontend#index"
+    get "/admin/analytics", to: "frontend#index"
     get "/admin/game-sessions/:id", to: "frontend#index"
   end
 

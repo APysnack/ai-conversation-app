@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useQuery } from '@apollo/client/react';
 import { useDispatch } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 
 import { fetchUsers } from '../store/thunks';
 
@@ -32,6 +33,7 @@ const EMPTY_SESSIONS = [];
 
 function AdminPage() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
 
   const [users, setUsers] = useState([]);
 
@@ -128,9 +130,21 @@ function AdminPage() {
           <p>Facilitate conversations, monitor progress, and manage participant assignments.</p>
         </div>
 
-        <Button type="button" onClick={refreshData} disabled={loading}>
-          {loading ? 'Loading...' : 'Refresh data'}
-        </Button>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <Button type="button" onClick={() => navigate('/admin/analytics')}>
+            Analytics
+          </Button>
+
+          <Button type="button" onClick={refreshData} disabled={loading}>
+            {loading ? 'Loading...' : 'Refresh data'}
+          </Button>
+        </div>
       </PageHeader>
 
       {error && (
