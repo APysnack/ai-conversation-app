@@ -1,8 +1,12 @@
 import { ApolloClient, InMemoryCache, HttpLink, ApolloLink } from '@apollo/client';
 
+const graphqlUrl =
+  process.env.REACT_APP_GRAPHQL_URL ||
+  (process.env.NODE_ENV === 'production' ? '/graphql' : 'http://localhost:3000/graphql');
+
 const httpLink = new HttpLink({
-  uri: process.env.REACT_APP_GRAPHQL_URL || 'http://localhost:3000/graphql',
-  credentials: 'include', // Include cookies for authentication
+  uri: graphqlUrl,
+  credentials: 'include',
 });
 
 const authLink = new ApolloLink((operation, forward) => {
@@ -12,7 +16,6 @@ const authLink = new ApolloLink((operation, forward) => {
 const client = new ApolloClient({
   link: authLink.concat(httpLink),
   cache: new InMemoryCache(),
-  // Enable debugging in development
   connectToDevTools: process.env.NODE_ENV === 'development',
 });
 
