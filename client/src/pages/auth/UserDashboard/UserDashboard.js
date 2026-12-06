@@ -5,8 +5,14 @@ import { useSelector } from 'react-redux';
 import { DashboardContainer, DashboardCard, DashboardTitle } from './DashboardElements';
 
 import { useTheme } from '../../../context/ThemeContext';
-import { GET_MY_GAME_PARTICIPATIONS } from '../../../utils/graphqlQueries';
+
+import {
+  GET_DASHBOARD_PARTICIPATIONS,
+  GET_SHARED_CONVERSATION,
+} from '../../../utils/sharedConversationQueries';
+
 import { hasUsableImages } from '../../../utils/imageUtils';
+
 import { hasSubmittedPostGameSurvey } from '../../../utils/postGameSurveyUtils';
 
 function isPrepared(participation) {
@@ -15,12 +21,12 @@ function isPrepared(participation) {
 
 function UserDashboard() {
   const { theme } = useTheme();
+
   const user = useSelector((state) => state.user.user);
 
-  const { data, loading, error, refetch } = useQuery(GET_MY_GAME_PARTICIPATIONS, {
+  const { data, loading, error, refetch } = useQuery(GET_DASHBOARD_PARTICIPATIONS, {
     fetchPolicy: 'network-only',
     notifyOnNetworkStatusChange: true,
-    pollInterval: 5000,
   });
 
   const survey = user?.settings?.preGameSurvey;
@@ -41,9 +47,32 @@ function UserDashboard() {
     (participation) => participation.gameSession.condition === 'control'
   );
 
+  const { data: aiStateData } = useQuery(GET_SHARED_CONVERSATION, {
+    variables: {
+      id: ai?.gameSession?.id || '',
+    },
+    skip: !ai,
+    fetchPolicy: 'network-only',
+    pollInterval: 5000,
+  });
+
+  const { data: controlStateData } = useQuery(GET_SHARED_CONVERSATION, {
+    variables: {
+      id: control?.gameSession?.id || '',
+    },
+    skip: !control,
+    fetchPolicy: 'network-only',
+    pollInterval: 5000,
+  });
+
+  const aiState = aiStateData?.sharedConversation;
+
+  const controlState = controlStateData?.sharedConversation;
+
   const prepared = isPrepared(ai);
 
-  const preparationAvailable = ai?.gameSession?.preparationAvailable === true;
+  const preparationAvailable =
+    ai?.gameSession?.preparationAvailable === true || aiState?.materialsReady === true;
 
   const preparationStarted =
     Array.isArray(ai?.preparationData?.questions) && ai.preparationData.questions.length > 0;
@@ -157,7 +186,7 @@ function UserDashboard() {
       return step(
         title,
         'Waiting for partner',
-        'Your conversation partner has not completed their initial survey yet. This step will become available automatically.'
+        'Your conversation partner has not completed their initial survey yet.'
       );
     }
 
@@ -180,26 +209,62 @@ function UserDashboard() {
     );
   }
 
-  function conversation(title, participation) {
+  function conversation(title, participation, sharedState) {
     if (!participation) {
       return step(title, 'Waiting', 'Your researcher will assign this conversation.');
     }
+
+    const gameId = participation.gameSession.id;
 
     if (finished(participation)) {
       return step(title, 'Completed', 'Your conversation and survey are complete.');
     }
 
-    if (participation.conversationCompletedAt) {
+    if (participation.conversationCompletedAt || sharedState?.status === 'completed') {
       return step(
         title,
         'Survey ready',
         'Please tell us about your conversation.',
         'Complete Post-game Survey',
-        `/postgame/${participation.gameSession.id}`
+        `/postgame/${gameId}`
       );
     }
 
-    return step(title, 'Waiting', 'Your researcher will guide you through this conversation.');
+    if (sharedState?.enabled) {
+      if (!sharedState.materialsReady) {
+        return step(
+          title,
+          'Waiting for preparation',
+          'Both participants must complete their preparation.'
+        );
+      }
+
+      if (sharedState.status === 'in_progress') {
+        return step(
+          title,
+          'In progress',
+          `Your conversation is on round ${sharedState.currentRound + 1} of ${
+            sharedState.roundCount
+          }.`,
+          'Resume Conversation',
+          `/conversation/${gameId}`
+        );
+      }
+
+      return step(
+        title,
+        'Ready',
+        'Join your assigned partner to begin the conversation.',
+        'Join Conversation',
+        `/conversation/${gameId}`
+      );
+    }
+
+    return step(
+      title,
+      'Waiting',
+      'Your researcher will let you know when this conversation is available.'
+    );
   }
 
   return (
@@ -238,7 +303,8 @@ function UserDashboard() {
                 opacity: 0.8,
               }}
             >
-              Complete the steps below. Your researcher will guide you through the conversations.
+              Complete the steps below. Your conversations will become available when your
+              researcher is ready for you to begin.
             </p>
 
             <div
@@ -275,9 +341,9 @@ function UserDashboard() {
 
             {preparationStep()}
 
-            {conversation('Question Conversation', control)}
+            {conversation('Question Conversation', control, controlState)}
 
-            {conversation('Image Conversation', ai)}
+            {conversation('Image Conversation', ai, aiState)}
 
             {experimentComplete && (
               <div
@@ -308,6 +374,7 @@ function UserDashboard() {
                     fontSize: '14px',
                     lineHeight: 1.5,
                     margin: '8px 0 0',
+                    opacity: 0.85,
                   }}
                 >
                   Thank you for participating in our study.
@@ -321,6 +388,21 @@ function UserDashboard() {
                 marginTop: '24px',
               }}
             >
+              <button
+                type="button"
+                onClick={() => refetch()}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: theme.colors.text,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  marginRight: '20px',
+                }}
+              >
+                Refresh Progress
+              </button>
+
               <Link to="/data" style={{ color: theme.colors.text }}>
                 View My Data
               </Link>

@@ -23,11 +23,22 @@ Rails.application.routes.draw do
     get "/pregame", to: "frontend#index"
     get "/preparation", to: "frontend#index"
     get "/game", to: "frontend#index"
-    get "/postgame/:gameId", to: "frontend#index"
+
+    get "/conversation/:gameId",
+        to: "frontend#index"
+
+    get "/postgame/:gameId",
+        to: "frontend#index"
+
     get "/data", to: "frontend#index"
     get "/admin", to: "frontend#index"
     get "/admin/analytics", to: "frontend#index"
-    get "/admin/game-sessions/:id", to: "frontend#index"
+
+    get "/admin/conversations",
+        to: "frontend#index"
+
+    get "/admin/game-sessions/:id",
+        to: "frontend#index"
   end
 
   devise_for :users,

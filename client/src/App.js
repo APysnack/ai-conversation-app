@@ -1,6 +1,8 @@
 import './App.css';
+
 import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 
 import { ThemeProvider } from './context/ThemeContext';
@@ -15,15 +17,16 @@ import SettingsPage from './pages/SettingsPage';
 import Header from './components/Header';
 import AuthRoute from './pages/auth/AuthRoute';
 
-import Game from './pages/experiment/Game';
 import Preparation from './pages/experiment/Preparation';
 import PostGameSurvey from './pages/experiment/PostGameSurvey';
 import PreGameSurvey from './pages/experiment/PreGameSurvey';
 import UserData from './pages/experiment/UserData';
+import SharedConversation from './pages/experiment/SharedConversation';
 
 import AdminPage from './pages/AdminPage';
 import GameSessionPresentation from './pages/admin/GameSessionPresentation';
 import Analytics from './pages/admin/Analytics';
+import SharedConversationAdmin from './pages/admin/SharedConversationAdmin';
 
 function AdminRoute() {
   const user = useSelector((state) => state.user.user);
@@ -55,8 +58,19 @@ function AdminAnalyticsRoute() {
   return <Analytics />;
 }
 
+function AdminSharedConversationRoute() {
+  const user = useSelector((state) => state.user.user);
+
+  if (!user?.isAdmin) {
+    return <Navigate to="/members" replace />;
+  }
+
+  return <SharedConversationAdmin />;
+}
+
 function App() {
   const dispatch = useDispatch();
+
   const loading = useSelector((state) => state.user.loading);
 
   useEffect(() => {
@@ -86,7 +100,12 @@ function App() {
 
             <Route path="/preparation" element={<ProtectedRoute element={<Preparation />} />} />
 
-            <Route path="/game" element={<ProtectedRoute element={<Game />} />} />
+            <Route path="/game" element={<Navigate to="/members" replace />} />
+
+            <Route
+              path="/conversation/:gameId"
+              element={<ProtectedRoute element={<SharedConversation />} />}
+            />
 
             <Route
               path="/postgame/:gameId"
@@ -100,6 +119,11 @@ function App() {
             <Route
               path="/admin/analytics"
               element={<ProtectedRoute element={<AdminAnalyticsRoute />} />}
+            />
+
+            <Route
+              path="/admin/conversations"
+              element={<ProtectedRoute element={<AdminSharedConversationRoute />} />}
             />
 
             <Route
