@@ -5,6 +5,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { CONTROL_QUESTIONS } from '../../constants/controlQuestions';
 
+import SharedRoundTimer, { useSharedRoundTimer } from '../../components/SharedRoundTimer';
+
 import {
   GET_SHARED_CONVERSATION,
   GET_SHARED_CONVERSATION_MATERIALS,
@@ -16,12 +18,11 @@ function SharedConversation() {
   const { theme } = useTheme();
 
   const [actionError, setActionError] = useState('');
-  const [clockOffset, setClockOffset] = useState(0);
-  const [now, setNow] = useState(Date.now());
+  const [showInstructions, setShowInstructions] = useState(false);
 
   const { data, loading, error, refetch, stopPolling } = useQuery(GET_SHARED_CONVERSATION, {
     variables: { id: gameId },
-    fetchPolicy: 'network-only',
+    fetchPolicy: 'no-cache',
     pollInterval: 2000,
     notifyOnNetworkStatusChange: false,
   });
@@ -44,62 +45,44 @@ function SharedConversation() {
   } = useQuery(GET_SHARED_CONVERSATION_MATERIALS, {
     variables: { id: gameId },
     skip: !shouldLoadImages,
-    fetchPolicy: 'cache-first',
+    fetchPolicy: 'no-cache',
   });
 
-  const [updateConversation, { loading: updating }] = useMutation(UPDATE_SHARED_CONVERSATION);
+  const [updateConversation, { loading: updating }] = useMutation(UPDATE_SHARED_CONVERSATION, {
+    fetchPolicy: 'no-cache',
+  });
+
+  const timer = useSharedRoundTimer(conversation);
 
   const images = materialsData?.sharedConversation?.images || [];
 
   const round = conversation?.currentRound ?? 0;
-
   const roundCount = conversation?.roundCount ?? 6;
 
   const isLastRound = round === roundCount - 1;
 
   const currentImage = images[round];
-
   const currentQuestion = CONTROL_QUESTIONS[round];
 
-  useEffect(() => {
-    if (!conversation?.serverTime) return;
+  const [loadedImage, setLoadedImage] = useState(null);
+  const [failedImage, setFailedImage] = useState(null);
 
-    const serverTime = new Date(conversation.serverTime).getTime();
+  const imageReady =
+    Boolean(currentImage) && loadedImage === currentImage && failedImage !== currentImage;
 
-    if (Number.isFinite(serverTime)) {
-      setClockOffset(serverTime - Date.now());
-    }
-  }, [conversation?.serverTime]);
+  const materialAvailable = isAiMediated ? imageReady : Boolean(currentQuestion);
 
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      setNow(Date.now());
-    }, 200);
+  const controlsDisabled = updating || Boolean(error);
 
-    return () => window.clearInterval(interval);
-  }, []);
+  const colors = theme.colors;
+
+  const title = isAiMediated ? 'Image Conversation' : 'Question Conversation';
 
   useEffect(() => {
     if (isCompleted) {
       stopPolling();
     }
   }, [isCompleted, stopPolling]);
-
-  const deadline = conversation?.roundEndsAt ? new Date(conversation.roundEndsAt).getTime() : null;
-
-  const remainingSeconds = deadline
-    ? Math.max(0, Math.ceil((deadline - (now + clockOffset)) / 1000))
-    : 0;
-
-  const minutes = String(Math.floor(remainingSeconds / 60)).padStart(2, '0');
-
-  const seconds = String(remainingSeconds % 60).padStart(2, '0');
-
-  const timerFinished = remainingSeconds === 0;
-
-  const title = isAiMediated ? 'Image Conversation' : 'Question Conversation';
-
-  const colors = theme.colors;
 
   const containerStyle = {
     minHeight: 'calc(100dvh - 70px)',
@@ -128,20 +111,19 @@ function SharedConversation() {
     border: `1px solid ${colors.cardBorder}`,
   };
 
-  function buttonStyle(disabled = false) {
+  function buttonStyle(disabled = false, secondary = false) {
     return {
       display: 'block',
       width: '100%',
       boxSizing: 'border-box',
-      padding: '15px 18px',
-      marginTop: '20px',
-      border: 'none',
+      padding: '13px 14px',
+      border: secondary ? `1px solid ${colors.cardBorder}` : 'none',
       borderRadius: '8px',
-      background: colors.primaryButton,
-      color: 'white',
+      background: secondary ? colors.background : colors.primaryButton,
+      color: secondary ? colors.text : 'white',
       textAlign: 'center',
       textDecoration: 'none',
-      fontSize: '16px',
+      fontSize: '15px',
       fontWeight: 600,
       cursor: disabled ? 'default' : 'pointer',
       opacity: disabled ? 0.5 : 1,
@@ -149,7 +131,7 @@ function SharedConversation() {
   }
 
   async function performAction(action) {
-    if (updating) return;
+    if (!conversation || controlsDisabled) return;
 
     setActionError('');
 
@@ -158,7 +140,8 @@ function SharedConversation() {
         variables: {
           id: gameId,
           action,
-          expectedRound: action === 'confirm_round' ? round : null,
+          expectedRound: round,
+          expectedRevision: conversation.revision,
         },
       });
 
@@ -171,7 +154,131 @@ function SharedConversation() {
       await refetch();
     } catch (err) {
       setActionError(err.message || 'Unable to update conversation.');
+
+      try {
+        await refetch();
+      } catch {
+        // The connection error is displayed separately.
+      }
     }
+  }
+
+  function handlePrevious() {
+    if (round === 0 || controlsDisabled) return;
+
+    const confirmed = window.confirm(
+      'Return both participants to the previous round? ' + 'The timer for that round will restart.'
+    );
+
+    if (confirmed) {
+      performAction('previous_round');
+    }
+  }
+
+  function handleRestartTimer() {
+    const confirmed = window.confirm('Restart the current round timer on both devices?');
+
+    if (confirmed) {
+      performAction('restart_timer');
+    }
+  }
+
+  function handleContinue() {
+    if (isLastRound) {
+      const confirmed = window.confirm('Are you sure you have finished your conversation?');
+
+      if (!confirmed) return;
+    }
+
+    performAction('confirm_round');
+  }
+
+  async function retryImages() {
+    setFailedImage(null);
+    setLoadedImage(null);
+
+    try {
+      await refetchMaterials();
+    } catch {
+      // The query error is displayed in renderImage.
+    }
+  }
+
+  function renderInstructions() {
+    return (
+      <section
+        style={{
+          ...materialStyle,
+          marginTop: '24px',
+          padding: '14px',
+        }}
+      >
+        <button
+          type="button"
+          aria-expanded={showInstructions}
+          onClick={() => setShowInstructions((previous) => !previous)}
+          style={{
+            width: '100%',
+            border: 'none',
+            background: 'transparent',
+            color: colors.text,
+            textAlign: 'left',
+            fontWeight: 600,
+            fontSize: '15px',
+            cursor: 'pointer',
+          }}
+        >
+          {showInstructions ? '▾' : '▸'} Game Instructions
+        </button>
+
+        {showInstructions && (
+          <div
+            style={{
+              fontSize: '14px',
+              lineHeight: 1.7,
+            }}
+          >
+            {isAiMediated ? (
+              <>
+                <p>
+                  Take turns discussing the six images. Each image represents an experience or
+                  response from one participant.
+                </p>
+
+                <p>
+                  If the image belongs to your partner, try to interpret what it represents before
+                  they explain it.
+                </p>
+
+                <p>
+                  If the image belongs to you, allow your partner to interpret it first. Then
+                  explain the experience behind it.
+                </p>
+              </>
+            ) : (
+              <p>
+                Take turns answering the six questions. Listen to your partner, discuss their
+                responses, and ask follow-up questions.
+              </p>
+            )}
+
+            <p>
+              Each round has a minimum discussion time. You may continue discussing after the timer
+              finishes.
+            </p>
+
+            <p>Both participants must confirm before advancing to the next round.</p>
+
+            <p>
+              Pause the timer if you need clarification or experience an interruption. Timer and
+              navigation changes affect both devices.
+            </p>
+
+            <p>After the final round, complete your post-game questionnaire independently.</p>
+          </div>
+        )}
+      </section>
+    );
   }
 
   function renderWaitingRoom() {
@@ -180,7 +287,7 @@ function SharedConversation() {
         <>
           <h3>Waiting for your researcher</h3>
 
-          <p>Your researcher will make this conversation available when it is time to begin.</p>
+          <p>Your researcher will let you know when this conversation is available.</p>
         </>
       );
     }
@@ -194,6 +301,8 @@ function SharedConversation() {
         </>
       );
     }
+
+    const disabled = controlsDisabled || conversation.myReady;
 
     return (
       <>
@@ -212,18 +321,22 @@ function SharedConversation() {
           <strong>{conversation.readyCount} of 2 participants ready</strong>
         </div>
 
-        <button
-          type="button"
-          disabled={updating || conversation.myReady}
-          style={buttonStyle(updating || conversation.myReady)}
-          onClick={() => performAction('ready')}
-        >
-          {conversation.myReady
-            ? 'Waiting for your partner...'
-            : updating
-            ? 'Saving...'
-            : "I'm Ready"}
-        </button>
+        <div style={{ marginTop: '20px' }}>
+          <button
+            type="button"
+            disabled={disabled}
+            style={buttonStyle(disabled)}
+            onClick={() => performAction('ready')}
+          >
+            {conversation.myReady
+              ? 'Waiting for your partner...'
+              : updating
+              ? 'Saving...'
+              : "I'm Ready"}
+          </button>
+        </div>
+
+        {renderInstructions()}
       </>
     );
   }
@@ -265,29 +378,53 @@ function SharedConversation() {
             />
           ))}
         </div>
+      </>
+    );
+  }
+
+  function renderTimerControls() {
+    return (
+      <>
+        <SharedRoundTimer timer={timer} colors={colors} />
 
         <div
           style={{
-            textAlign: 'center',
-            marginTop: '20px',
-            fontSize: '36px',
-            fontWeight: 700,
-            fontVariantNumeric: 'tabular-nums',
-            color: timerFinished ? '#57d98c' : colors.text,
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '10px',
           }}
         >
-          {minutes}:{seconds}
+          <button
+            type="button"
+            disabled={controlsDisabled}
+            style={buttonStyle(controlsDisabled, true)}
+            onClick={() => performAction(timer.paused ? 'resume' : 'pause')}
+          >
+            {timer.paused ? '▶ Resume' : 'Ⅱ Pause'}
+          </button>
+
+          <button
+            type="button"
+            disabled={controlsDisabled}
+            style={buttonStyle(controlsDisabled, true)}
+            onClick={handleRestartTimer}
+          >
+            ↻ Restart Timer
+          </button>
         </div>
 
         <p
           style={{
             textAlign: 'center',
-            fontSize: '14px',
+            fontSize: '13px',
             opacity: 0.8,
+            lineHeight: 1.5,
           }}
         >
-          {timerFinished
-            ? 'You may continue when both participants are ready.'
+          {timer.paused
+            ? 'The timer is paused for both participants.'
+            : timer.timerFinished
+            ? 'Continue discussing or confirm that you are ready.'
             : 'Use this time to discuss the current topic.'}
         </p>
       </>
@@ -299,13 +436,13 @@ function SharedConversation() {
       return <p>Loading discussion images...</p>;
     }
 
-    if (materialsError || !currentImage) {
+    if (materialsError || !currentImage || failedImage === currentImage) {
       return (
         <div style={materialStyle}>
           <p>Unable to load the discussion image.</p>
 
-          <button type="button" style={buttonStyle()} onClick={() => refetchMaterials()}>
-            Retry
+          <button type="button" style={buttonStyle()} onClick={retryImages}>
+            Retry Images
           </button>
         </div>
       );
@@ -313,6 +450,18 @@ function SharedConversation() {
 
     return (
       <>
+        <p
+          style={{
+            fontSize: '14px',
+            fontWeight: 600,
+            textAlign: 'center',
+          }}
+        >
+          {conversation.isMyTurn ? 'Your image' : "Your partner's image"}
+          {' — '}
+          Image {Math.floor(round / 2) + 1} of 3
+        </p>
+
         <div
           style={{
             ...materialStyle,
@@ -320,8 +469,11 @@ function SharedConversation() {
           }}
         >
           <img
+            key={currentImage}
             src={currentImage}
             alt={`Discussion image for round ${round + 1}`}
+            onLoad={() => setLoadedImage(currentImage)}
+            onError={() => setFailedImage(currentImage)}
             style={{
               display: 'block',
               width: '100%',
@@ -379,32 +531,32 @@ function SharedConversation() {
     );
   }
 
-  function renderActiveConversation() {
-    const materialAvailable = !isAiMediated || Boolean(currentImage);
+  function renderNavigation() {
+    const previousDisabled = controlsDisabled || round === 0;
 
-    const disabled =
-      !timerFinished ||
-      updating ||
+    const nextDisabled =
+      controlsDisabled ||
+      timer.paused ||
+      !timer.timerFinished ||
       conversation.myConfirmed ||
-      !materialAvailable ||
-      Boolean(error);
+      !materialAvailable;
 
-    let buttonLabel = isLastRound ? 'Finish Conversation' : 'Ready for Next Round';
+    let nextLabel = isLastRound ? 'Finish Conversation' : 'Ready for Next Round';
 
-    if (!timerFinished) {
-      buttonLabel = 'Waiting for Timer';
+    if (timer.paused) {
+      nextLabel = 'Timer Paused';
+    } else if (!timer.timerFinished) {
+      nextLabel = 'Waiting for Timer';
     } else if (conversation.myConfirmed) {
-      buttonLabel = 'Waiting for Your Partner...';
+      nextLabel = 'Waiting for Partner...';
     } else if (updating) {
-      buttonLabel = 'Saving...';
+      nextLabel = 'Saving...';
+    } else if (!materialAvailable) {
+      nextLabel = 'Waiting for Materials';
     }
 
     return (
       <>
-        {renderProgress()}
-
-        {isAiMediated ? renderImage() : renderQuestion()}
-
         {conversation.partnerConfirmed && !conversation.myConfirmed && (
           <p
             style={{
@@ -416,14 +568,48 @@ function SharedConversation() {
           </p>
         )}
 
-        <button
-          type="button"
-          disabled={disabled}
-          style={buttonStyle(disabled)}
-          onClick={() => performAction('confirm_round')}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 2fr',
+            gap: '10px',
+            marginTop: '20px',
+          }}
         >
-          {buttonLabel}
-        </button>
+          <button
+            type="button"
+            disabled={previousDisabled}
+            style={buttonStyle(previousDisabled, true)}
+            onClick={handlePrevious}
+          >
+            Previous
+          </button>
+
+          <button
+            type="button"
+            disabled={nextDisabled}
+            style={buttonStyle(nextDisabled)}
+            onClick={handleContinue}
+          >
+            {nextLabel}
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  function renderActiveConversation() {
+    return (
+      <>
+        {renderProgress()}
+
+        {renderTimerControls()}
+
+        {isAiMediated ? renderImage() : renderQuestion()}
+
+        {renderNavigation()}
+
+        {renderInstructions()}
       </>
     );
   }
@@ -458,11 +644,26 @@ function SharedConversation() {
       <div style={cardStyle}>
         <h2 style={{ textAlign: 'center' }}>{conversation ? title : 'Conversation'}</h2>
 
+        {conversation?.partnerEmail && (
+          <p
+            style={{
+              textAlign: 'center',
+              fontSize: '13px',
+              opacity: 0.8,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            Conversation partner: {conversation.partnerEmail}
+          </p>
+        )}
+
         {!conversation && loading && <p>Loading your conversation...</p>}
 
         {error && (
           <div role="alert">
-            <p style={{ color: '#ef7777' }}>Unable to synchronize with the server.</p>
+            <p style={{ color: '#ef7777' }}>
+              Connection interrupted. Your progress is saved. Please reconnect before continuing.
+            </p>
 
             <button type="button" style={buttonStyle()} onClick={() => refetch()}>
               Retry Connection
@@ -492,9 +693,22 @@ function SharedConversation() {
           </p>
         )}
 
+        {!isCompleted && conversation && !error && (
+          <p
+            style={{
+              textAlign: 'center',
+              fontSize: '12px',
+              color: '#57d98c',
+              marginTop: '20px',
+            }}
+          >
+            ● Connected to session
+          </p>
+        )}
+
         <div
           style={{
-            marginTop: '28px',
+            marginTop: '20px',
             textAlign: 'center',
           }}
         >
