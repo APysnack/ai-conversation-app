@@ -8,8 +8,14 @@ module Mutations
     argument :game_id, String, required: true
     argument :partner_user_id, String, required: true
     argument :interactions, [GraphQL::Types::JSON], required: true
+    argument :avatar_description, String, required: false
 
-    def resolve(game_id:, partner_user_id:, interactions:)
+    def resolve(
+      game_id:,
+      partner_user_id:,
+      interactions:,
+      avatar_description: nil
+    )
       user = context[:current_user]
 
       return failure unless user
@@ -56,6 +62,26 @@ module Mutations
           existing_image = participation.generated_images[index]
 
           valid_image?(existing_image) ? existing_image : ""
+        end
+
+        # Normalize the optional avatar description.
+        saved_avatar_description =
+          preparation["avatarDescription"].to_s.strip
+
+        normalized_avatar_description =
+          if avatar_description.nil?
+            saved_avatar_description
+          else
+            avatar_description.strip
+          end
+
+        return failure if normalized_avatar_description.length > 500
+
+        # Preserve the avatar description associated with
+        # any successfully generated images.
+        if images.any?(&:present?)
+          return failure unless normalized_avatar_description ==
+                                saved_avatar_description
         end
 
         # Validate all three answers before generating images.
@@ -130,10 +156,12 @@ module Mutations
         end
 
         preparation = preparation.merge(
-          "interactions" => normalized
+          "interactions" => normalized,
+          "avatarDescription" => normalized_avatar_description
         )
 
-        # Save answers before making external API requests.
+        # Save answers and avatar preference before making
+        # external API requests.
         participation.update!(
           preparation_data: preparation,
           generated_images: images
@@ -159,6 +187,7 @@ module Mutations
             "contextSource" => context_source,
             "question" => interaction["question"],
             "response" => interaction["response"],
+            "avatarDescription" => normalized_avatar_description,
             "systemSettings" => system_settings.deep_dup,
             "model" => ImageGenerationService::MODEL,
             "promptVersion" => ImageGenerationService::PROMPT_VERSION,
@@ -172,7 +201,8 @@ module Mutations
               question: interaction["question"],
               current_user_information: current_user_survey,
               partner_information: partner_survey,
-              system_settings: system_settings
+              system_settings: system_settings,
+              avatar_description: normalized_avatar_description
             )
 
             candidate =

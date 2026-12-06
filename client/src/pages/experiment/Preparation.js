@@ -19,6 +19,7 @@ function Preparation() {
 
   const [participation, setParticipation] = useState(null);
   const [answers, setAnswers] = useState({});
+  const [avatarDescription, setAvatarDescription] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,6 +56,8 @@ function Preparation() {
 
   const readyImages = images.filter(isUsableImage).length;
 
+  const avatarLocked = locked || readyImages > 0;
+
   // Load the participant's existing preparation data.
   useEffect(() => {
     let active = true;
@@ -80,6 +83,8 @@ function Preparation() {
         );
 
         setAnswers(savedAnswers);
+
+        setAvatarDescription(existingParticipation?.preparationData?.avatarDescription || '');
       })
       .catch(() => {
         if (active) {
@@ -151,6 +156,14 @@ function Preparation() {
     }));
   }
 
+  function handleAvatarChange(value) {
+    if (busy || avatarLocked) {
+      return;
+    }
+
+    setAvatarDescription(value);
+  }
+
   // Generate missing images and preserve successful ones.
   async function createImages() {
     if (inFlight.current || !hasQuestions || answered !== 3 || complete || locked || !partner) {
@@ -161,6 +174,8 @@ function Preparation() {
 
     setBusy(true);
     setError('');
+
+    const normalizedAvatarDescription = avatarDescription.trim();
 
     const interactions = questions.map((question, index) => ({
       question: typeof question === 'string' ? question : question.question,
@@ -173,8 +188,11 @@ function Preparation() {
           gameId: String(participation.gameSession.id),
           partnerUserId: String(partner.id),
           interactions,
+          avatarDescription: normalizedAvatarDescription,
         })
       ).unwrap();
+
+      setAvatarDescription(normalizedAvatarDescription);
 
       setParticipation((previous) => ({
         ...previous,
@@ -182,6 +200,7 @@ function Preparation() {
         preparationData: {
           ...previous.preparationData,
           interactions,
+          avatarDescription: normalizedAvatarDescription,
         },
       }));
 
@@ -234,6 +253,7 @@ function Preparation() {
   const successBorder = '#398557';
   const successBackground = 'rgba(46, 160, 67, 0.08)';
   const errorColor = '#f28b82';
+  const avatarColor = '#B9A4F4';
 
   return (
     <SurveyContainer $background={theme.colors.background}>
@@ -361,6 +381,101 @@ function Preparation() {
                 </div>
               )}
             </div>
+
+            {/* OPTIONAL AVATAR DESCRIPTION */}
+
+            <section
+              style={{
+                marginTop: '24px',
+                padding: '16px',
+                borderRadius: '10px',
+                border: `1px solid ${theme.colors.cardBorder}`,
+                background: theme.colors.background,
+                color: theme.colors.text,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  marginBottom: '12px',
+                }}
+              >
+                <strong
+                  style={{
+                    color: avatarColor,
+                    fontSize: '16px',
+                  }}
+                >
+                  🎭 Your Avatar
+                </strong>
+
+                <span
+                  style={{
+                    fontSize: '12px',
+                    opacity: 0.7,
+                  }}
+                >
+                  Optional
+                </span>
+              </div>
+
+              <label
+                htmlFor="avatar-description"
+                style={{
+                  display: 'block',
+                  fontSize: '15px',
+                  fontWeight: 600,
+                  lineHeight: 1.5,
+                }}
+              >
+                How would you like to appear in your images?
+              </label>
+
+              <p
+                id="avatar-description-help"
+                style={{
+                  fontSize: '14px',
+                  lineHeight: 1.6,
+                  opacity: 0.85,
+                  margin: '8px 0',
+                }}
+              >
+                Describe yourself or invent a character to represent you. Your avatar can look like
+                you, someone entirely different, or even a fictional creature.
+              </p>
+
+              <textarea
+                id="avatar-description"
+                aria-describedby="avatar-description-help"
+                rows={3}
+                maxLength={500}
+                value={avatarDescription}
+                readOnly={avatarLocked}
+                disabled={busy}
+                onChange={(event) => handleAvatarChange(event.target.value)}
+                placeholder="e.g. A tall man with a beard, a woman with dark skin and curly hair, a cartoon fox..."
+                style={{
+                  ...textareaStyle,
+                  opacity: avatarLocked ? 0.8 : 1,
+                }}
+              />
+
+              <p
+                style={{
+                  fontSize: '12px',
+                  lineHeight: 1.5,
+                  opacity: 0.7,
+                  marginBottom: 0,
+                }}
+              >
+                {avatarLocked
+                  ? 'Your avatar preference has been saved for this conversation.'
+                  : 'Leave blank if you prefer the AI to decide. Your description will guide all three images.'}
+              </p>
+            </section>
 
             {/* PERSONALIZED QUESTIONS */}
 

@@ -80,8 +80,18 @@ export const TEST_GEMINI_MUTATION = gql`
 `;
 
 export const GENERATE_IMAGES_MUTATION = gql`
-  mutation GenerateImages($gameId: String!, $partnerUserId: String!, $interactions: [JSON!]!) {
-    generateImages(gameId: $gameId, partnerUserId: $partnerUserId, interactions: $interactions) {
+  mutation GenerateImages(
+    $gameId: String!
+    $partnerUserId: String!
+    $interactions: [JSON!]!
+    $avatarDescription: String
+  ) {
+    generateImages(
+      gameId: $gameId
+      partnerUserId: $partnerUserId
+      interactions: $interactions
+      avatarDescription: $avatarDescription
+    ) {
       success
       images
     }
