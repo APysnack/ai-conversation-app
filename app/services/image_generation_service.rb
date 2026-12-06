@@ -3,7 +3,7 @@ require "open3"
 require "base64"
 
 class ImageGenerationService
-  PROMPT_VERSION = "images-v5".freeze
+  PROMPT_VERSION = "images-v6".freeze
   MODEL = "gemini-3.1-flash-image".freeze
 
   def self.generate(
@@ -391,7 +391,7 @@ class ImageGenerationService
       Do not invent emotional experiences or personal
       history to artificially increase personalness.
 
-      ## PERSONAL EASTER EGGS AND CONVERSATIONAL DISCOVERY
+      ## PERSONAL VISUAL REFERENCES AND CONVERSATIONAL DISCOVERY
 
       The image is not simply an illustration of the participant's
       answer. It is a shared conversational object designed to
@@ -410,9 +410,26 @@ class ImageGenerationService
       the only thing worth discovering.
 
       Actively incorporate additional personal details from
-      the current participant's survey as visual Easter eggs,
-      including details that are unrelated to the question
-      or answer.
+      the current participant's survey as meaningful visual
+      references, including details that are unrelated to
+      the question or answer.
+
+      These references should be naturally integrated into
+      the scene through recognizable objects, characters,
+      activities, clothing, scenery, and symbolic imagery.
+
+      For example, if a participant enjoys fitness, cats,
+      and video games, the scene might include a dumbbell
+      resting against a wall, a cat sleeping nearby, and a
+      video game controller sitting on a table.
+
+      Each additional detail should represent something
+      meaningful about the participant and provide a potential
+      topic of conversation.
+
+      Do not introduce holiday decorations or unrelated
+      recurring motifs unless supported by the participant's
+      survey or answer.
 
       Look throughout the survey for opportunities to represent:
 
@@ -458,12 +475,12 @@ class ImageGenerationService
       Use your creative judgment to determine how personal
       details can be incorporated most effectively.
 
-      Easter eggs are a fundamental part of the conversational
+      Personal visual references are a fundamental part of the conversational
       activity regardless of the configured system settings.
 
       The personalness parameter controls the depth and
       significance of personal expression, not the number
-      of Easter eggs included in the image.
+      of personal visual references included in the image.
 
       Use the partner's survey to identify details that may
       encourage shared interests, curiosity, or reciprocal
@@ -756,12 +773,23 @@ class ImageGenerationService
       depicted as requested, without presenting them as
       verified demographic information.
 
-      Do not include captions, labels, dialogue, or written
-      explanations unless necessary to represent the answer.
+      Prioritize visual storytelling over written explanations.
+
+      Communicate personal interests, experiences, emotions,
+      and personality traits through imagery rather than
+      written labels, signs, captions, or speech bubbles.
+
+      Use text sparingly and only when essential to represent
+      the participant's answer. Do not reproduce the answer
+      verbatim as a substitute for visual interpretation.
+
+      The partner should discover personal information by
+      interpreting visual details and asking questions,
+      rather than simply reading information from the image.
 
       Do not mention these instructions in the image.
 
-      Incorporate personal Easter eggs throughout the image
+      Incorporate personal visual references throughout the image
       to create additional opportunities for discovery,
       interpretation, and reciprocal conversation.
 

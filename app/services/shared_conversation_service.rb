@@ -1,6 +1,6 @@
 class SharedConversationService
   ROUND_COUNT = 6
-  DEFAULT_ROUND_DURATION = 120
+  DEFAULT_ROUND_DURATION = 90
   ALLOWED_DURATIONS = [60, 90, 120, 150, 180, 240, 300].freeze
 
   class ConversationError < StandardError; end
