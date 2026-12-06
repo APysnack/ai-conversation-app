@@ -292,7 +292,20 @@ function UserData() {
         <SubsectionTitle title="About Me" theme={theme} />
 
         <DataCard theme={theme}>
-          <DataRow label="Interests" value={formatArray(preGameSurvey.interests)} theme={theme} />
+          <DataRow
+            label="Things you love or enjoy"
+            value={formatArray(preGameSurvey.interests)}
+            theme={theme}
+          />
+
+          {preGameSurvey.interestDetails && (
+            <DataRow
+              label="Additional interests"
+              value={preGameSurvey.interestDetails}
+              theme={theme}
+              multiline
+            />
+          )}
 
           <DataRow
             label="Meaningful relationships"
@@ -316,12 +329,6 @@ function UserData() {
           <DataRow
             label="Personality characteristics"
             value={formatArray(preGameSurvey.personalityTraits)}
-            theme={theme}
-          />
-
-          <DataRow
-            label="Valued interpersonal qualities"
-            value={formatArray(preGameSurvey.valuedQualities)}
             theme={theme}
           />
 

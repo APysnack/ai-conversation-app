@@ -3,7 +3,7 @@ require "open3"
 require "base64"
 
 class ImageGenerationService
-  PROMPT_VERSION = "images-v3".freeze
+  PROMPT_VERSION = "images-v4".freeze
   MODEL = "gemini-3.1-flash-image".freeze
 
   def self.generate(
@@ -291,6 +291,53 @@ class ImageGenerationService
       Do not invent emotional experiences or personal
       history to artificially increase personalness.
 
+      ## PERSONAL EASTER EGGS
+
+      The participant's answer provides the central story. Include
+      additional visual clues about the CURRENT PARTICIPANT, even
+      when their interests are unrelated to the question or answer.
+      These Easter eggs should encourage the partner to discover
+      other aspects of the participant's personality and interests.
+
+      Look especially at interests, optional interestDetails, and
+      petDetails. Use specific details when supplied. Personality
+      traits may inspire visual symbolism. Missing fields are normal.
+      Ignore the retired valuedQualities field if present.
+
+      LOW personalness: include zero or one additional clue.
+      MEDIUM personalness: aim for two to four distinct clues.
+      HIGH personalness: actively include as many distinct clues as
+      fit naturally, aiming for four to eight when enough suitable
+      survey details are available.
+
+      These are flexible targets, not quotas. Never invent facts or
+      clutter the image to meet a target. Keep the main story clear.
+      Make clues recognizable on a phone, mixing obvious and subtle
+      details. Integrate them into props, clothing motifs, posters,
+      decorations, shop windows, or imaginative background elements.
+      Avoid a disconnected collage or checklist of interests.
+
+      Example: if the answer describes walking into a glass door at
+      a mall and the participant likes cats, fitness, video games,
+      and coffee, depict the glass-door incident as the central story.
+      A cat-shaped mascot, dumbbells in a shop window, a controller
+      decoration, and a coffee-cup motif could be additional clues.
+
+      These are symbolic references, not claims that the participant
+      owns those objects or that they were present during the event.
+      Liking cats does not establish that someone owns a cat.
+
+      Use partner information to prioritize clues that might invite
+      reciprocal conversation, but never use partner-only facts as
+      clues about the current participant. Avoid sensitive or identifying
+      details, private disclosures, and unsupported depictions of real
+      relationships. Respect stated disclosure boundaries.
+
+      Preserve the configured humor, ambiguity, and visual style.
+      Even with high ambiguity, clues should be visually recognizable
+      while their personal significance remains open to discussion.
+      Do not use written labels to explain the clues.
+
       ### VISUAL STYLE
 
       Configured style: #{visual_style}
@@ -537,6 +584,9 @@ class ImageGenerationService
       explanations unless necessary to represent the answer.
 
       Do not mention these instructions in the image.
+
+      Include personal Easter eggs according to the configured
+      personalness level without obscuring the central answer.
 
       Generate the image now.
     PROMPT

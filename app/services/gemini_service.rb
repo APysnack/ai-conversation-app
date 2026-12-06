@@ -2,7 +2,7 @@ require "json"
 require "open3"
 
 class GeminiService
-  PROMPT_VERSION = "questions-v3".freeze
+  PROMPT_VERSION = "questions-v4".freeze
   MODEL = "gemini-3.5-flash-lite".freeze
 
   def self.test(
@@ -371,6 +371,32 @@ class GeminiService
 
       Generate three distinct questions that provide
       different opportunities for personal disclosure.
+
+      ## VISUAL DISCOVERY AND EASTER EGGS
+
+      The interests field includes hobbies and favorite things.
+      The optional interestDetails field may provide more specific
+      examples. Missing or empty fields are normal. Ignore the
+      retired valuedQualities field if present.
+
+      Favor questions that invite a concrete memory, event, habit,
+      object, place, or emotionally meaningful experience that can
+      become the central subject of an image. Abstract answers are
+      still acceptable when they support meaningful conversation.
+
+      The image model will independently incorporate additional
+      visual clues from the current participant's survey, including
+      interests unrelated to the main answer. These Easter eggs
+      allow the partner to discover more about the participant.
+
+      Do not cram multiple interests into a single question or ask
+      participants to design Easter eggs. Keep each question easy
+      to answer and avoid assuming an interest implies ownership,
+      expertise, or a particular past experience.
+
+      Only attribute survey facts in research metadata when they
+      actually influenced the question, not merely because they
+      might be useful as visual clues later.
 
       ## CURRENT PARTICIPANT SURVEY
 

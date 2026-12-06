@@ -24,7 +24,6 @@ import {
   relationshipOptions,
   conversationTopicOptions,
   personalityOptions,
-  valuedQualityOptions,
 } from './surveyOptions';
 
 import { useTheme } from '../../context/ThemeContext';
@@ -38,7 +37,6 @@ const QUESTION_COLORS = {
   interests: '#F6CA86',
   relationships: '#F3A7C6',
   personality: '#8DCFF4',
-  valuedQualities: '#F5E29B',
   conversationTopics: '#C0B0E8',
   hiddenFact: '#F5B0A0',
 };
@@ -132,11 +130,11 @@ function PreGameSurvey() {
   const [relationships, setRelationships] = useState([]);
   const [conversationTopics, setConversationTopics] = useState([]);
   const [personalityTraits, setPersonalityTraits] = useState([]);
-  const [valuedQualities, setValuedQualities] = useState([]);
 
   const [answers, setAnswers] = useState({
     comfort: '',
     personalInformation: '',
+    interestDetails: '',
     petDetails: '',
     otherRelationship: '',
     hiddenFact: '',
@@ -190,6 +188,7 @@ function PreGameSurvey() {
 
     if (!answers.comfort || !answers.personalInformation) {
       setSubmissionError('Please answer both comfort questions before submitting.');
+
       return;
     }
 
@@ -201,7 +200,8 @@ function PreGameSurvey() {
         comfort: answers.comfort,
         personalInformation: answers.personalInformation,
 
-        interests,
+        interests: removeSkippedAnswers(interests),
+        interestDetails: answers.interestDetails.trim(),
 
         relationships: removeSkippedAnswers(relationships),
 
@@ -211,7 +211,7 @@ function PreGameSurvey() {
 
         personalityTraits: removeSkippedAnswers(personalityTraits),
 
-        valuedQualities: removeSkippedAnswers(valuedQualities),
+        valuedQualities: [],
 
         conversationTopics: removeSkippedAnswers(conversationTopics),
 
@@ -221,6 +221,7 @@ function PreGameSurvey() {
 
     try {
       await dispatch(updateUserSettings(formData)).unwrap();
+
       navigate('/members');
     } catch (error) {
       setSubmissionError('Unable to save your survey. Please try again.');
@@ -283,18 +284,41 @@ function PreGameSurvey() {
           theme={theme}
         />
 
-        {/* 3. GENUINE INTERESTS */}
+        {/* 3. INTERESTS AND FAVORITE THINGS */}
 
         <MultipleSelectionQuestion
-          label="✨ Your interests"
+          label="✨ Things you love"
           accent={QUESTION_COLORS.interests}
-          question="What are you genuinely interested in?"
-          instructions="Select anything you genuinely enjoy or would enjoy talking about."
+          question="What are some things you love or enjoy?"
+          instructions="Select anything that interests you, makes you happy, or is a meaningful part of your life."
           options={interestOptions}
           selected={interests}
           onSelect={(value) => toggleSelection(setInterests, value)}
           theme={theme}
         />
+
+        <div style={{ marginTop: '16px' }}>
+          <label htmlFor="interestDetails" style={{ color: theme.colors.text }}>
+            Anything else you love?
+          </label>
+
+          <Instructions $color={theme.colors.text}>
+            Feel free to be more specific about anything you selected, or mention something we
+            missed. A few words are plenty!
+          </Instructions>
+
+          <textarea
+            id="interestDetails"
+            value={answers.interestDetails}
+            onChange={(event) => handleAnswer('interestDetails', event.target.value)}
+            placeholder="e.g. Pokémon, iced coffee, orange cats, playing guitar... (Optional)"
+            rows={2}
+            style={{
+              ...textFieldStyle,
+              resize: 'vertical',
+            }}
+          />
+        </div>
 
         {/* 4. MEANINGFUL RELATIONSHIPS */}
 
@@ -356,20 +380,7 @@ function PreGameSurvey() {
           theme={theme}
         />
 
-        {/* 6. VALUED QUALITIES */}
-
-        <MultipleSelectionQuestion
-          label="🌻 What matters to you"
-          accent={QUESTION_COLORS.valuedQualities}
-          question="What qualities do you value most in other people?"
-          instructions="Select the qualities that are most meaningful to you."
-          options={valuedQualityOptions}
-          selected={valuedQualities}
-          onSelect={(value) => toggleSelection(setValuedQualities, value)}
-          theme={theme}
-        />
-
-        {/* 7. CONVERSATION TOPICS */}
+        {/* 6. CONVERSATION TOPICS */}
 
         <MultipleSelectionQuestion
           label="💬 Let's talk"
@@ -382,7 +393,7 @@ function PreGameSurvey() {
           theme={theme}
         />
 
-        {/* 8. SOMETHING PEOPLE WOULDN'T GUESS */}
+        {/* 7. SOMETHING PEOPLE WOULDN'T GUESS */}
 
         <QuestionHeader
           label="🧩 Another piece of you"
