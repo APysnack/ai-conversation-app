@@ -191,7 +191,7 @@ export const testGemini = createAsyncThunk(
 // Generate images
 export const generateImages = createAsyncThunk(
   'user/generateImages',
-  async ({ gameId, partnerUserId, interactions }, { rejectWithValue }) => {
+  async ({ gameId, partnerUserId, interactions, avatarDescription = '' }, { rejectWithValue }) => {
     try {
       const { data } = await client.mutate({
         mutation: GENERATE_IMAGES_MUTATION,
@@ -199,6 +199,7 @@ export const generateImages = createAsyncThunk(
           gameId,
           partnerUserId,
           interactions,
+          avatarDescription,
         },
       });
 
