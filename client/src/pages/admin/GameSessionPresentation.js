@@ -13,7 +13,7 @@ import { SurveyContainer, SurveyCard, Instructions } from '../experiment/PreGame
 
 import RoundTimer from './RoundTimer';
 
-const DEFAULT_ROUND_DURATION = 120;
+const DEFAULT_ROUND_DURATION = 90;
 
 const ROUND_DURATION_OPTIONS = [
   { value: 60, label: '1 minute' },

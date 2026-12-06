@@ -1,39 +1,80 @@
-
 # db/seeds.rb
 
-# Create default roles.
+require "json"
+
+# Create default roles in all environments.
 Role.find_or_create_by!(name: "admin")
 Role.find_or_create_by!(name: "member")
 
 puts "Default roles initialized."
 
-if Rails.env.development?
-  participant_count = Integer(
-    ENV.fetch("PARTICIPANT_COUNT", "8")
+seed_experiment =
+  Rails.env.development? ||
+  (
+    Rails.env.production? &&
+    ENV["SEED_EXPERIMENT"] == "true"
   )
 
-  unless participant_count >= 4 && participant_count.even?
-    raise ArgumentError,
-          "PARTICIPANT_COUNT must be an even number of at least 4."
-  end
-
+if seed_experiment
   admin_email = ENV.fetch(
     "ADMIN_EMAIL",
     "admin@gmail.com"
   )
 
-  admin_password = ENV.fetch(
-    "ADMIN_PASSWORD",
-    "password"
-  )
+  # CONFIGURE PASSWORDS
 
-  participant_password = ENV.fetch(
-    "PARTICIPANT_PASSWORD",
-    "password"
-  )
+  if Rails.env.production?
+    admin_password = ENV.fetch("ADMIN_PASSWORD")
+
+    participant_passwords = JSON.parse(
+      ENV.fetch("PARTICIPANT_PASSWORDS")
+    )
+  else
+    admin_password = "researchskills"
+
+    participant_passwords = [
+      "bicycle",
+      "pineapple",
+      "elephant",
+      "pancakes",
+      "rainbow",
+      "popcorn",
+      "penguin",
+      "watermelon",
+      "mountain",
+      "dinosaur",
+      "sunflower",
+      "blueberry"
+    ]
+  end
+
+  unless participant_passwords.is_a?(Array) &&
+         participant_passwords.all? do |password|
+           password.is_a?(String) &&
+             password.length >= 6
+         end
+
+    raise ArgumentError,
+          "Participant passwords must be an array of valid passwords."
+  end
+
+  participant_count = participant_passwords.length
+
+  unless participant_count >= 4 &&
+         (participant_count % 4).zero?
+
+    raise ArgumentError,
+          "The participant count must be a multiple of 4."
+  end
+
+  unless participant_passwords.uniq.length == participant_count
+    raise ArgumentError,
+          "Participant passwords must be unique."
+  end
 
   ActiveRecord::Base.transaction do
-    # Create the admin account.
+    # CREATE ADMIN ACCOUNT
+
     admin = User.find_or_create_by!(
       email: admin_email
     ) do |user|
@@ -43,17 +84,25 @@ if Rails.env.development?
 
     admin.add_role(:admin) unless admin.has_role?(:admin)
 
-    puts "Admin account initialized: #{admin.email}"
+    puts "\nAdmin account initialized."
+    puts "Email: #{admin.email}"
 
-    # Create participant accounts.
-    participants = Array.new(participant_count) do |index|
-      email = "participant#{index + 1}@gmail.com"
+    if Rails.env.development?
+      puts "Password: #{admin_password}"
+    end
+
+    # CREATE PARTICIPANT ACCOUNTS
+
+    puts "\nCreating participant accounts..."
+
+    participants = participant_passwords.each_with_index.map do |password, index|
+      email = "user#{index + 1}@gmail.com"
 
       participant = User.find_or_create_by!(
         email: email
       ) do |user|
-        user.password = participant_password
-        user.password_confirmation = participant_password
+        user.password = password
+        user.password_confirmation = password
       end
 
       if participant.has_role?(:admin)
@@ -62,13 +111,19 @@ if Rails.env.development?
 
       participant.add_role(:member) unless participant.has_role?(:member)
 
-      puts "Participant initialized: #{participant.email}"
+      if Rails.env.development?
+        puts "#{participant.email} | Password: #{password}"
+      else
+        puts "Participant initialized: #{participant.email}"
+      end
 
       participant
     end
 
-    # Find or create a session without duplicating
-    # existing sessions or overwriting research data.
+    # SESSION CREATION HELPER
+    #
+    # Preserve existing sessions and research data.
+
     create_session = lambda do |user_one, user_two, condition|
       existing_session = GameSession
         .where(condition: condition)
@@ -85,6 +140,7 @@ if Rails.env.development?
         user_two: user_two,
         condition: condition,
         status: "pending",
+        round_duration_seconds: 90,
         system_settings: GameConfiguration::SYSTEM_SETTINGS.deep_dup
       )
 
@@ -93,54 +149,68 @@ if Rails.env.development?
       session
     end
 
-    # CONTROL CONDITION
+    # CREATE INDEPENDENT GROUPS OF FOUR
     #
-    # Example with eight participants:
-    # P1 + P2
-    # P3 + P4
-    # P5 + P6
-    # P7 + P8
+    # Control:
+    #   User 1 + User 2
+    #   User 3 + User 4
+    #
+    # AI-mediated:
+    #   User 2 + User 3
+    #   User 4 + User 1
 
-    puts "\nCreating control sessions..."
+    participants.each_slice(4).with_index(1) do |group, group_number|
+      user_one, user_two, user_three, user_four = group
 
-    participants.each_slice(2) do |user_one, user_two|
+      puts "\n========================================"
+      puts "GROUP #{group_number}"
+      puts "========================================"
+
+      puts "\nCreating control sessions..."
+
       create_session.call(
         user_one,
         user_two,
         "control"
       )
-    end
 
-    # AI-MEDIATED CONDITION
-    #
-    # Shift the participant list by one position.
-    #
-    # Example with eight participants:
-    # P2 + P3
-    # P4 + P5
-    # P6 + P7
-    # P8 + P1
-    #
-    # This ensures everyone has a different partner.
-
-    puts "\nCreating AI-mediated sessions..."
-
-    participants.rotate(1).each_slice(2) do |user_one, user_two|
       create_session.call(
-        user_one,
+        user_three,
+        user_four,
+        "control"
+      )
+
+      puts "\nCreating AI-mediated sessions..."
+
+      create_session.call(
         user_two,
+        user_three,
+        "ai_mediated"
+      )
+
+      create_session.call(
+        user_four,
+        user_one,
         "ai_mediated"
       )
     end
 
-    puts "\nExperiment infrastructure initialized."
+    # SUMMARY
+
+    puts "\n========================================"
+    puts "EXPERIMENT INFRASTRUCTURE INITIALIZED"
+    puts "========================================"
+
+    puts "Configured admin accounts: 1"
     puts "Configured participants: #{participant_count}"
+    puts "Configured groups: #{participant_count / 4}"
     puts "Configured control sessions: #{participant_count / 2}"
     puts "Configured AI-mediated sessions: #{participant_count / 2}"
+    puts "Configured total sessions: #{participant_count}"
     puts "Configured participation records: #{participant_count * 2}"
   end
 else
-  puts "Research accounts are only seeded in development."
+  puts "Experimental account seeding is disabled."
 end
 
 puts "\nDatabase seeding complete."

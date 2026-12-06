@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_06_173156) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_06_215451) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -41,7 +41,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_06_173156) do
     t.boolean "participant_control_enabled", default: true, null: false
     t.integer "current_round", default: 0, null: false
     t.datetime "round_ends_at"
-    t.integer "round_duration_seconds", default: 120, null: false
+    t.integer "round_duration_seconds", default: 90, null: false
     t.integer "paused_remaining_ms"
     t.integer "conversation_revision", default: 0, null: false
     t.jsonb "conversation_events", default: [], null: false
