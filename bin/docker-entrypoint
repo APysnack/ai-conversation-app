@@ -1,15 +1,22 @@
 #!/bin/bash -e
 
-# If running the rails server then create or migrate existing database
 if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
-  ./bin/rails db:prepare
 
-  if [ "${SEED_EXPERIMENT:-false}" == "true" ]; then
-    echo "Experimental seeding enabled."
-    ./bin/rails db:seed
+  if [ "${RESET_EXPERIMENT:-false}" == "true" ]; then
+    echo "WARNING: Resetting the entire experimental database."
+
+    DISABLE_DATABASE_ENVIRONMENT_CHECK=1 ./bin/rails db:reset
   else
-    echo "Experimental seeding disabled."
+    ./bin/rails db:prepare
+
+    if [ "${SEED_EXPERIMENT:-false}" == "true" ]; then
+      echo "Experimental seeding enabled."
+      ./bin/rails db:seed
+    else
+      echo "Experimental seeding disabled."
+    fi
   fi
+
 fi
 
 exec "${@}"
