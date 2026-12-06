@@ -1,4 +1,3 @@
-
 class GameSession < ApplicationRecord
   belongs_to :user_one, class_name: "User"
   belongs_to :user_two, class_name: "User"
@@ -32,16 +31,17 @@ class GameSession < ApplicationRecord
     return unless CONDITIONS.include?(condition)
 
     [user_one, user_two].each do |participant|
-      existing_session = GameSession
-        .where(condition: condition)
-        .where(
-          "user_one_id = :id OR user_two_id = :id",
-          id: participant.id
-        )
-        .where.not(id: id)
-        .exists?
+      sessions = GameSession.where(condition: condition)
 
-      if existing_session
+      participant_sessions = sessions
+        .where(user_one_id: participant.id)
+        .or(sessions.where(user_two_id: participant.id))
+
+      if persisted?
+        participant_sessions = participant_sessions.where.not(id: id)
+      end
+
+      if participant_sessions.exists?
         errors.add(
           :base,
           "#{participant.email} already has a #{condition.humanize} session"
@@ -53,17 +53,23 @@ class GameSession < ApplicationRecord
   def participants_must_not_have_met_each_other
     return unless user_one_id.present? && user_two_id.present?
 
-    existing_session = GameSession
+    existing_sessions = GameSession
       .where(
-        "(user_one_id = :one AND user_two_id = :two) OR " \
-        "(user_one_id = :two AND user_two_id = :one)",
-        one: user_one_id,
-        two: user_two_id
+        user_one_id: user_one_id,
+        user_two_id: user_two_id
       )
-      .where.not(id: id)
-      .exists?
+      .or(
+        GameSession.where(
+          user_one_id: user_two_id,
+          user_two_id: user_one_id
+        )
+      )
 
-    if existing_session
+    if persisted?
+      existing_sessions = existing_sessions.where.not(id: id)
+    end
+
+    if existing_sessions.exists?
       errors.add(
         :base,
         "These participants have already been assigned to a session together"
