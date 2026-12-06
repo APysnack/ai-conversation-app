@@ -2,12 +2,6 @@
 
 require "json"
 
-# Create default roles in all environments.
-Role.find_or_create_by!(name: "admin")
-Role.find_or_create_by!(name: "member")
-
-puts "Default roles initialized."
-
 seed_experiment =
   Rails.env.development? ||
   (
@@ -15,64 +9,113 @@ seed_experiment =
     ENV["SEED_EXPERIMENT"] == "true"
   )
 
-if seed_experiment
-  admin_email = ENV.fetch(
-    "ADMIN_EMAIL",
-    "admin@gmail.com"
-  )
+reset_experiment =
+  Rails.env.production? &&
+  ENV["RESET_EXPERIMENT"] == "true"
 
-  # CONFIGURE PASSWORDS
+if reset_experiment && !seed_experiment
+  raise ArgumentError,
+        "RESET_EXPERIMENT requires SEED_EXPERIMENT=true."
+end
 
-  if Rails.env.production?
-    admin_password = ENV.fetch("ADMIN_PASSWORD")
+ActiveRecord::Base.transaction do
+  # RESET EXPERIMENTAL DATA
+  #
+  # Clear application tables without dropping the database
+  # or modifying Rails migration history.
 
-    participant_passwords = JSON.parse(
-      ENV.fetch("PARTICIPANT_PASSWORDS")
+  if reset_experiment
+    puts "\nWARNING: Clearing all experimental data."
+
+    ActiveRecord::Base.connection.execute(
+      <<~SQL
+        TRUNCATE TABLE
+          game_participations,
+          game_sessions,
+          users_roles,
+          users,
+          roles
+        RESTART IDENTITY
+      SQL
     )
-  else
-    admin_password = "researchskills"
 
-    participant_passwords = [
-      "bicycle",
-      "pineapple",
-      "elephant",
-      "pancakes",
-      "rainbow",
-      "popcorn",
-      "penguin",
-      "watermelon",
-      "mountain",
-      "dinosaur",
-      "sunflower",
-      "blueberry"
-    ]
+    puts "Database cleared successfully."
+    puts "Remaining users: #{User.count}"
+    puts "Remaining sessions: #{GameSession.count}"
+    puts "Remaining participations: #{GameParticipation.count}"
+
+    unless User.count.zero? &&
+           GameSession.count.zero? &&
+           GameParticipation.count.zero?
+      raise "Experimental database reset failed."
+    end
   end
 
-  unless participant_passwords.is_a?(Array) &&
-         participant_passwords.all? do |password|
-           password.is_a?(String) &&
-             password.length >= 6
-         end
+  # CREATE DEFAULT ROLES
 
-    raise ArgumentError,
-          "Participant passwords must be an array of valid passwords."
-  end
+  Role.find_or_create_by!(name: "admin")
+  Role.find_or_create_by!(name: "member")
 
-  participant_count = participant_passwords.length
+  puts "Default roles initialized."
 
-  unless participant_count >= 4 &&
-         (participant_count % 4).zero?
+  if seed_experiment
+    admin_email = ENV.fetch(
+      "ADMIN_EMAIL",
+      "admin@gmail.com"
+    )
 
-    raise ArgumentError,
-          "The participant count must be a multiple of 4."
-  end
+    # CONFIGURE PASSWORDS
 
-  unless participant_passwords.uniq.length == participant_count
-    raise ArgumentError,
-          "Participant passwords must be unique."
-  end
+    if Rails.env.production?
+      admin_password = ENV.fetch("ADMIN_PASSWORD")
 
-  ActiveRecord::Base.transaction do
+      participant_passwords = JSON.parse(
+        ENV.fetch("PARTICIPANT_PASSWORDS")
+      )
+    else
+      admin_password = "researchskills"
+
+      participant_passwords = [
+        "bicycle",
+        "pineapple",
+        "elephant",
+        "pancakes",
+        "rainbow",
+        "popcorn",
+        "penguin",
+        "watermelon",
+        "mountain",
+        "dinosaur",
+        "sunflower",
+        "blueberry"
+      ]
+    end
+
+    valid_passwords =
+      participant_passwords.is_a?(Array) &&
+      participant_passwords.all? do |password|
+        password.is_a?(String) &&
+          password.length >= 6
+      end
+
+    unless valid_passwords
+      raise ArgumentError,
+            "Participant passwords must be an array of valid passwords."
+    end
+
+    participant_count = participant_passwords.length
+
+    unless participant_count >= 4 &&
+           (participant_count % 4).zero?
+      raise ArgumentError,
+            "The participant count must be a multiple of 4."
+    end
+
+    unless participant_passwords.uniq.length == participant_count
+      raise ArgumentError,
+            "Participant passwords must be unique."
+    end
+
     # CREATE ADMIN ACCOUNT
 
     admin = User.find_or_create_by!(
@@ -121,8 +164,6 @@ if seed_experiment
     end
 
     # SESSION CREATION HELPER
-    #
-    # Preserve existing sessions and research data.
 
     create_session = lambda do |user_one, user_two, condition|
       existing_session = GameSession
@@ -195,22 +236,48 @@ if seed_experiment
       )
     end
 
+    # VERIFY DATABASE CONTENTS
+
+    if reset_experiment
+      expected_counts = {
+        users: participant_count + 1,
+        sessions: participant_count,
+        control_sessions: participant_count / 2,
+        ai_sessions: participant_count / 2,
+        participations: participant_count * 2
+      }
+
+      actual_counts = {
+        users: User.count,
+        sessions: GameSession.count,
+        control_sessions: GameSession.where(condition: "control").count,
+        ai_sessions: GameSession.where(condition: "ai_mediated").count,
+        participations: GameParticipation.count
+      }
+
+      unless actual_counts == expected_counts
+        raise "Unexpected database counts: #{actual_counts.inspect}"
+      end
+
+      puts "\nDatabase verification passed."
+    end
+
     # SUMMARY
 
     puts "\n========================================"
     puts "EXPERIMENT INFRASTRUCTURE INITIALIZED"
     puts "========================================"
 
-    puts "Configured admin accounts: 1"
+    puts "Total accounts: #{User.count}"
     puts "Configured participants: #{participant_count}"
     puts "Configured groups: #{participant_count / 4}"
-    puts "Configured control sessions: #{participant_count / 2}"
-    puts "Configured AI-mediated sessions: #{participant_count / 2}"
-    puts "Configured total sessions: #{participant_count}"
-    puts "Configured participation records: #{participant_count * 2}"
+    puts "Control sessions: #{GameSession.where(condition: 'control').count}"
+    puts "AI-mediated sessions: #{GameSession.where(condition: 'ai_mediated').count}"
+    puts "Total sessions: #{GameSession.count}"
+    puts "Participation records: #{GameParticipation.count}"
+  else
+    puts "Experimental account seeding is disabled."
   end
-else
-  puts "Experimental account seeding is disabled."
 end
 
 puts "\nDatabase seeding complete."

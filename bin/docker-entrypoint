@@ -2,19 +2,20 @@
 
 if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
 
-  if [ "${RESET_EXPERIMENT:-false}" == "true" ]; then
-    echo "WARNING: Resetting the entire experimental database."
+  echo "Preparing database..."
+  echo "SEED_EXPERIMENT=${SEED_EXPERIMENT:-false}"
+  echo "RESET_EXPERIMENT=${RESET_EXPERIMENT:-false}"
 
-    DISABLE_DATABASE_ENVIRONMENT_CHECK=1 ./bin/rails db:reset
+  ./bin/rails db:prepare
+
+  if [ "${SEED_EXPERIMENT:-false}" == "true" ] ||
+     [ "${RESET_EXPERIMENT:-false}" == "true" ]; then
+
+    echo "Experimental seeding enabled."
+    ./bin/rails db:seed
+
   else
-    ./bin/rails db:prepare
-
-    if [ "${SEED_EXPERIMENT:-false}" == "true" ]; then
-      echo "Experimental seeding enabled."
-      ./bin/rails db:seed
-    else
-      echo "Experimental seeding disabled."
-    fi
+    echo "Experimental seeding disabled."
   fi
 
 fi
