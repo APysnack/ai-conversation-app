@@ -382,101 +382,6 @@ function Preparation() {
               )}
             </div>
 
-            {/* OPTIONAL AVATAR DESCRIPTION */}
-
-            <section
-              style={{
-                marginTop: '24px',
-                padding: '16px',
-                borderRadius: '10px',
-                border: `1px solid ${theme.colors.cardBorder}`,
-                background: theme.colors.background,
-                color: theme.colors.text,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '12px',
-                  marginBottom: '12px',
-                }}
-              >
-                <strong
-                  style={{
-                    color: avatarColor,
-                    fontSize: '16px',
-                  }}
-                >
-                  🎭 Your Avatar
-                </strong>
-
-                <span
-                  style={{
-                    fontSize: '12px',
-                    opacity: 0.7,
-                  }}
-                >
-                  Optional
-                </span>
-              </div>
-
-              <label
-                htmlFor="avatar-description"
-                style={{
-                  display: 'block',
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  lineHeight: 1.5,
-                }}
-              >
-                How would you like to appear in your images?
-              </label>
-
-              <p
-                id="avatar-description-help"
-                style={{
-                  fontSize: '14px',
-                  lineHeight: 1.6,
-                  opacity: 0.85,
-                  margin: '8px 0',
-                }}
-              >
-                Describe yourself or invent a character to represent you. Your avatar can look like
-                you, someone entirely different, or even a fictional creature.
-              </p>
-
-              <textarea
-                id="avatar-description"
-                aria-describedby="avatar-description-help"
-                rows={3}
-                maxLength={500}
-                value={avatarDescription}
-                readOnly={avatarLocked}
-                disabled={busy}
-                onChange={(event) => handleAvatarChange(event.target.value)}
-                placeholder="e.g. A tall man with a beard, a woman with dark skin and curly hair, a cartoon fox..."
-                style={{
-                  ...textareaStyle,
-                  opacity: avatarLocked ? 0.8 : 1,
-                }}
-              />
-
-              <p
-                style={{
-                  fontSize: '12px',
-                  lineHeight: 1.5,
-                  opacity: 0.7,
-                  marginBottom: 0,
-                }}
-              >
-                {avatarLocked
-                  ? 'Your avatar preference has been saved for this conversation.'
-                  : 'Leave blank if you prefer the AI to decide. Your description will guide all three images.'}
-              </p>
-            </section>
-
             {/* PERSONALIZED QUESTIONS */}
 
             {questions.map((question, index) => {
@@ -594,6 +499,101 @@ function Preparation() {
                 </section>
               );
             })}
+
+            {/* OPTIONAL AVATAR DESCRIPTION */}
+
+            <section
+              style={{
+                marginTop: '24px',
+                padding: '16px',
+                borderRadius: '10px',
+                border: `1px solid ${theme.colors.cardBorder}`,
+                background: theme.colors.background,
+                color: theme.colors.text,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  marginBottom: '12px',
+                }}
+              >
+                <strong
+                  style={{
+                    color: avatarColor,
+                    fontSize: '16px',
+                  }}
+                >
+                  🎭 Your Avatar
+                </strong>
+
+                <span
+                  style={{
+                    fontSize: '12px',
+                    opacity: 0.7,
+                  }}
+                >
+                  Optional
+                </span>
+              </div>
+
+              <label
+                htmlFor="avatar-description"
+                style={{
+                  display: 'block',
+                  fontSize: '15px',
+                  fontWeight: 600,
+                  lineHeight: 1.5,
+                }}
+              >
+                How would you like to appear in your images?
+              </label>
+
+              <p
+                id="avatar-description-help"
+                style={{
+                  fontSize: '14px',
+                  lineHeight: 1.6,
+                  opacity: 0.85,
+                  margin: '8px 0',
+                }}
+              >
+                Describe yourself or invent a character to represent you. Your avatar can look like
+                you, someone entirely different, or even a fictional creature.
+              </p>
+
+              <textarea
+                id="avatar-description"
+                aria-describedby="avatar-description-help"
+                rows={3}
+                maxLength={500}
+                value={avatarDescription}
+                readOnly={avatarLocked}
+                disabled={busy}
+                onChange={(event) => handleAvatarChange(event.target.value)}
+                placeholder="e.g. A tall man with a beard, a woman with dark skin and curly hair, a cartoon fox..."
+                style={{
+                  ...textareaStyle,
+                  opacity: avatarLocked ? 0.8 : 1,
+                }}
+              />
+
+              <p
+                style={{
+                  fontSize: '12px',
+                  lineHeight: 1.5,
+                  opacity: 0.7,
+                  marginBottom: 0,
+                }}
+              >
+                {avatarLocked
+                  ? 'Your avatar preference has been saved for this conversation.'
+                  : 'Leave blank if you prefer the AI to decide. Your description will guide all three images.'}
+              </p>
+            </section>
 
             {/* IMAGE GENERATION */}
 
