@@ -7,6 +7,7 @@ import styled from 'styled-components';
 import { hasSubmittedPostGameSurvey, isValidRating } from '../../utils/postGameSurveyUtils';
 
 import ResearchCharts from './ResearchCharts';
+import IndividualResults from './IndividualResults';
 
 import {
   Page,
@@ -531,6 +532,8 @@ function Analytics() {
               statistics.
             </p>
           </Panel>
+
+          <IndividualResults analytics={analytics} />
 
           <Panel>
             <h2>Export Research Data</h2>
